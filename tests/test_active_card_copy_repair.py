@@ -25,5 +25,5 @@ async def test_copy_repair_edits_recent_cards_without_touching_older_posts(repos
     bot.edit_message_text.assert_awaited_once()
     assert bot.edit_message_text.await_args.kwargs['message_id']==102
     text=bot.edit_message_text.await_args.kwargs['text']
-    assert 'Контакты квартир:' in text and 'Подайте заявку' not in text
+    assert 'Ищешь квартиру? Смотри варианты в' in text and 'Подайте заявку' not in text
     bot.edit_message_caption.assert_not_awaited()
