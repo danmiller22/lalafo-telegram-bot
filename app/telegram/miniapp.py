@@ -76,43 +76,44 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <title>{safe_title}</title>
   <script id="telegram-sdk" async src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    :root {{ color-scheme: light; font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; font-optical-sizing: auto; --accent: #116960; --muted: #737579; --surface: #fff; }}
+    :root {{ color-scheme: light; font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; font-optical-sizing: auto; --accent: #2455ce; --muted: #737579; --surface: #fff; }}
     * {{ box-sizing: border-box; }}
-    body {{ margin: 0; background: #f5f8f7; color: #132621; }}
+    body {{ margin: 0; background: #f4f6fb; color: #17243e; }}
     main {{ position: relative; max-width: 480px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom)); }}
     .back-button {{ position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 18px; width: auto; min-height: 44px; padding: 3px 0; border-radius: 6px; background: transparent; color: var(--accent); font-size: 14px; font-weight: 500; }}
-    .brand {{ text-align: center; font-size: 18px; font-weight: 800; color: var(--accent); margin: 0 0 18px; }}
+    .brand {{ text-align: center; font-size: 18px; font-weight: 800; color: #263a62; margin: 0 0 18px; }}
     h1 {{ text-align: center; font-size: 32px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 10px; }}
     h1, .brand, .plan-heading, .plan-price, #pay-now {{ font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }}
-    .intro {{ text-align: center; font-size: 16px; color: #66686b; line-height: 1.45; margin: 0 auto 28px; max-width: 350px; }}
+    .intro {{ text-align: center; font-size: 16px; color: #4f5d75; line-height: 1.45; margin: 0 auto 28px; max-width: 350px; }}
     .checkout {{ border: 1px solid #ddd; border-radius: 14px; padding: 18px; margin: 18px 0; }}
     button, .button {{ display: block; width: 100%; min-height: 50px; border: 0; border-radius: 16px; padding: 14px; font: inherit; font-size: 19px; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; touch-action: manipulation; }}
     .primary {{ background: var(--accent); color: #fff; }}
-    .secondary {{ background: transparent; color: var(--accent); border: 1px solid #ccd5d2; }}
+    .secondary {{ background: transparent; color: var(--accent); border: 1px solid #b8c5dd; }}
     button:disabled {{ cursor: default; opacity: .55; }}
     button.loading:disabled {{ opacity: 1; }}
     button.loading::after {{ content: ""; display: inline-block; width: 20px; height: 20px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: middle; animation: payment-spin .7s linear infinite; }}
     @keyframes payment-spin {{ to {{ transform: rotate(360deg); }} }}
     @media (prefers-reduced-motion: reduce) {{ button.loading::after {{ animation: none; }} }}
-    button:focus-visible, a:focus-visible {{ outline: 3px solid #38a88b; outline-offset: 3px; }}
-    .status {{ padding: 12px 14px; margin: 0 0 14px; border-radius: 12px; background: #edf6f3; font-size: 15px; line-height: 1.4; }}
-    .privacy {{ display: block; text-align: center; font-size: 13px; color: #939599; margin: 22px 4px 0; border-top: 1px solid #e4e5e7; text-decoration: none; padding: 14px 0 4px; }}
+    button:focus-visible, a:focus-visible {{ outline: 3px solid #2455ce; outline-offset: 3px; }}
+    .status {{ padding: 12px 14px; margin: 0 0 14px; border-radius: 12px; background: #edf2fc; font-size: 15px; line-height: 1.4; }}
+    .privacy {{ display: block; text-align: center; font-size: 13px; color: #54627a; margin: 22px 4px 0; border-top: 1px solid #e4e5e7; text-decoration: none; padding: 14px 0 4px; }}
     .phone {{ display: block; background: var(--accent); color: #fff; border-radius: 12px; padding: 16px; font-size: 22px; font-weight: 800; text-align: center; text-decoration: none; word-break: break-word; margin-top: 16px; }}
     .photos {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }}
     .photos img {{ width: 100%; height: 140px; object-fit: cover; border-radius: 12px; }}
     .details {{ white-space: pre-line; font-size: 16px; line-height: 1.6; }}
-    .tariff-button {{ display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; text-align: left; padding: 16px 12px; border: 1px solid #bdccc6; border-radius: 16px; background: #fff; color: #132621; margin: 0 0 10px; min-height: 68px; }}
-    .tariff-button[aria-pressed="true"] {{ border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: #e6f4ed; }}
-    .plan-marker {{ width: 20px; height: 20px; border: 1px solid #72877f; border-radius: 50%; }}
+    .tariff-button {{ display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; text-align: left; padding: 16px 12px; border: 1px solid #c6cedd; border-radius: 16px; background: #fff; color: #17243e; margin: 0 0 10px; min-height: 68px; }}
+    .tariff-button[aria-pressed="true"] {{ border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: #eaf0ff; }}
+    .plan-marker {{ width: 20px; height: 20px; border: 1px solid #697890; border-radius: 50%; }}
     .tariff-button[aria-pressed="true"] .plan-marker {{ border: 6px solid var(--accent); background: white; }}
     .plan-heading {{ font-size: 16px; line-height: 1.25; }}
     .plan-price {{ font-size: 20px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }}
-    #pay-now {{ margin-top: 16px; min-height: 54px; font-size: 19px; }}
-    .agreement-caption {{ text-align: center; font-size: 13px; font-weight: 400; color: #818387; line-height: 1.5; margin: 14px 10px 0; }}
+    #pay-now {{ margin-top: 16px; min-height: 54px; font-size: 19px; box-shadow: 0 4px 12px #2455ce26; }}
+    #pay-now:active:not(:disabled) {{ background: #1f46a7; }}
+    .agreement-caption {{ text-align: center; font-size: 13px; font-weight: 400; color: #54627a; line-height: 1.5; margin: 14px 10px 0; }}
     .terms-link {{ color: var(--accent); text-underline-offset: 2px; }}
     .agreement-dialog {{ width: min(92vw, 460px); max-height: 82vh; border: 1px solid #879b9260; border-radius: 16px; padding: 20px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #172b24); }}
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
-    .access-benefits {{ margin: 14px 0; padding-left: 4px; color: #40584e; text-align: left; font-size: 14px; line-height: 1.5; }}
+    .access-benefits {{ margin: 14px 0; padding-left: 4px; color: #465672; text-align: left; font-size: 14px; line-height: 1.5; }}
     .access-benefits p {{ margin: 6px 0; }}
     .hidden {{ display: none !important; }}
   </style>
