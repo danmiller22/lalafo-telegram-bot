@@ -1,0 +1,31 @@
+name: Update showcase description
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        type: boolean
+        default: false
+      description:
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: update-showcase-description
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      APPLY_DESCRIPTION: ${{ inputs.apply }}
+      SHOWCASE_DESCRIPTION: ${{ inputs.description }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m tools.update_showcase_description
