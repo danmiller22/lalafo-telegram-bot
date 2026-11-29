@@ -125,12 +125,12 @@ def test_payment_and_status_keyboards_keep_recovery_actions():
         support_url="https://t.me/support_test",
     )
     assert [row[0].text for row in payment.inline_keyboard] == [
-        "💳 Оплатить 499 сом",
+        "💳 Оплатить 399 сом",
         "Посмотреть номер",
         "🛟 Техподдержка",
     ]
     assert [row[0].text for row in status.inline_keyboard] == [
-        "💳 Оплатить 499 сом",
+        "💳 Оплатить 399 сом",
         "Посмотреть номер",
         "🛟 Техподдержка",
     ]
