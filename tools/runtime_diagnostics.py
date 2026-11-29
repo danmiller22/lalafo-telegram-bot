@@ -106,8 +106,8 @@ async def main():
                    if "codex_force_repost" not in item.source_url
                    and item.seller_type in {"owner","realtor"}
                    and len(item.photo_urls or [])>=4
-                   and "студи" not in f"{item.source_title or ''} {item.source_description or ''}".casefold()
-                   and "гостини" not in f"{item.source_title or ''} {item.source_description or ''}".casefold()
+                   and "студи" not in f"{getattr(item,'source_title','') or ''} {item.source_description or ''}".casefold()
+                   and "гостини" not in f"{getattr(item,'source_title','') or ''} {item.source_description or ''}".casefold()
                    and not is_substandard_structure(apartment_to_ad(item))
                    and target_group(item)]
    tomorrow_stock.sort(key=lambda item:(
