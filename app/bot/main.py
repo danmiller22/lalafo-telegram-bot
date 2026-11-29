@@ -112,6 +112,10 @@ async def configure_bot_profile(runtime: BotRuntime) -> None:
         await runtime.bot.set_my_description(description=BOT_DESCRIPTION)
     if short.short_description != BOT_SHORT_DESCRIPTION:
         await runtime.bot.set_my_short_description(short_description=BOT_SHORT_DESCRIPTION)
+    if not BOT_SHORT_DESCRIPTION:
+        russian_short = await runtime.bot.get_my_short_description(language_code="ru")
+        if russian_short.short_description:
+            await runtime.bot.set_my_short_description(short_description="", language_code="ru")
     if name.name != "Rentify":
         await runtime.bot.set_my_name(name="Rentify")
     if commands:
