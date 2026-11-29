@@ -935,6 +935,48 @@ class InventoryRepository:
                 existing.last_error = None
             return len(planned)
 
+    async def _borrow_future_stock(self, session, *, now, day_end):
+        """Move one eligible ordinary reservation into an otherwise empty due slot.
+
+        Called under the same production claim lock, after the shared clock
+        and daily cap. Never touch a failed retry, promotion or uncertain send.
+        """
+        from app.config import get_settings
+        from scripts.publish_inventory import _valid
+        from scripts.scrape_publish import apartment_to_ad
+        rows = (await session.execute(select(ApartmentInventoryQueue, Apartment).join(Apartment).where(
+            ApartmentInventoryQueue.status == "queued",
+            ApartmentInventoryQueue.last_error.is_(None),
+            ApartmentInventoryQueue.scheduled_at >= day_end,
+            ApartmentInventoryQueue.scheduled_at < day_end + timedelta(days=1),
+            ~ApartmentInventoryQueue.window_key.startswith(REQUESTED_WINDOW_PREFIX),
+            ~ApartmentInventoryQueue.window_key.startswith("profile-original:"),
+            Apartment.active.is_(True), Apartment.availability_status != "unavailable",
+            Apartment.publication_status != "uncertain",
+            Apartment.last_seen_at >= now - timedelta(hours=48),
+            or_(Apartment.published_at.is_(None), Apartment.published_at <= now - timedelta(hours=REPOST_AFTER_HOURS)),
+            Apartment.rooms.in_(ALLOWED_ROOMS), _allowed_seller_filter(), _supported_source_filter(),
+            func.json_array_length(Apartment.photo_urls) > 0,
+        ).order_by(ApartmentInventoryQueue.scheduled_at, ApartmentInventoryQueue.id).limit(200))).all()
+        published = list((await session.scalars(select(Apartment).where(
+            Apartment.publication_status == "published",
+            or_(Apartment.published_at.is_(None), Apartment.published_at > now-timedelta(hours=REPOST_AFTER_HOURS)),
+        ))).all())
+        index = ListingIndex(published)
+        valid = [(q, a) for q, a in rows if _valid(apartment_to_ad(a),get_settings())[0]
+                 and not index.contains(apartment_to_ad(a))]
+        if not valid:
+            return None
+        from app.rental_market import daily_medians, value_rank
+        medians = await daily_medians(session,now=now)
+        q, a = min(valid, key=lambda row:(central_location_rank(row[1].district),
+            row[1].seller_type != "owner",value_rank(row[1].price,row[1].rooms,row[1].district,medians),row[1].price))
+        q.scheduled_at = now
+        q.window_key = f"{discovery_period_start(now).strftime('%Y%m%dT%H')}-two-hour-batches"
+        await session.flush()
+        return (q.id,a.district,a.seller_type,a.price,q.window_key,a.rooms,a.source_description,
+                a.active,a.availability_status,a.phone)
+
     async def claim_due(
         self,
         *,
@@ -1096,6 +1138,12 @@ class InventoryRepository:
                     .limit(200)
                 )
             ).all()
+            if (not due_rows and not requested_only and only_apartment_ids is None
+                    and published_today < MAX_PUBLICATIONS_PER_DAY - reserved_promotions
+                    and now >= next_publication_slot(now,published_today,last_sent)):
+                borrowed = await self._borrow_future_stock(session,now=now,day_end=day_end)
+                if borrowed is not None:
+                    due_rows = [borrowed]
             from types import SimpleNamespace
             rejected = [row[0] for row in due_rows if is_excluded_contact(SimpleNamespace(phone=row[9],source_description=row[6]))]
             if rejected:

@@ -116,6 +116,8 @@ async def test_monitor_alerts_only_after_two_empty_runs_and_deduplicates(reposit
     assert 'queue_empty_two_checks' in two['issues']
     await check(runtime,now=start+timedelta(minutes=3))
     assert bot.send_message.await_count==1
+    assert 'queue_empty_two_checks' not in bot.send_message.await_args.args[1]
+    assert 'Очередь квартир пуста' in bot.send_message.await_args.args[1]
 
 
 @pytest.mark.asyncio

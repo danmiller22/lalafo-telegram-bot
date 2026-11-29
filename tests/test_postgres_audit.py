@@ -131,3 +131,16 @@ async def test_postgres_first_touch_and_paid_delivery_are_reserved_once(postgres
         assert await session.scalar(select(func.count()).select_from(RevenueEvent))==1
     claims=await asyncio.gather(*(claim(sessions,123) for _ in range(10)))
     assert claims.count(True)==1
+
+
+async def test_postgres_future_rescue_is_one_shared_reservation(postgres_repositories):
+    from datetime import datetime,timedelta,timezone
+    from app.inventory import InventoryRepository,publication_day_start,as_utc
+    from tests.test_future_queue_recovery import future_row
+    apartments,_,sessions=postgres_repositories
+    now=as_utc(publication_day_start(datetime.now(timezone.utc)))+timedelta(hours=19)
+    await future_row(apartments,sessions,now,lalafo_id=671001)
+    await future_row(apartments,sessions,now,lalafo_id=671002,phone='+996555671002',photo_urls=['https://img/671002'])
+    inv=InventoryRepository(sessions)
+    rows=await asyncio.gather(inv.claim_due(now=now),inv.claim_due(now=now))
+    assert sum(row is not None for row in rows)==1
