@@ -52,7 +52,7 @@ async def refill(runtime):
     async with sessions() as session:
         before=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
     interval=timedelta(minutes=2 if before<20 else 10)
-    if not await claim_cycle(sessions,'primary_feed',interval=interval,version=2):return
+    if not await claim_cycle(sessions,'primary_feed',interval=interval,version=3):return
     async with sessions() as session:
         previous=await session.get(RentalFeedState,'primary_feed')
         page_start=int(previous.value.get('next_page',1))
@@ -76,7 +76,8 @@ async def refill(runtime):
                         allowed,reason=_valid(ad,settings)
                         if allowed:return ad if ad.photo_urls and ad.seller_type in {'owner','realtor'} else None
                         if reason not in {'phone','rooms','wrong_category','wrong_city'}:return None
-                        if reason=='rooms' and raw.get('params'):return None
+                        # Search params often contain only the district, not rooms.
+                        if reason=='rooms' and ad.rooms:return None
                         raise ValueError('SearchNeedsDetail')
                     except ValueError:
                         async with semaphore:
@@ -93,7 +94,8 @@ async def refill(runtime):
                     # Alternate page depths durably; repeated IDs are cached in DB.
                     page=page_start
                     for route in INVENTORY_SEARCH_URLS:
-                        raw_page=await source.search(route,page)
+                        # Keep fresh first-page stock visible while scanning older pages.
+                        raw_page=await source.search(route,1 if pages==0 else page)
                         if not isinstance(raw_page.get('items'),list):raise ValueError('InvalidSearchFeed')
                         pages+=1
                         raw_items=[]

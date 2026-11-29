@@ -274,3 +274,32 @@ async def test_profile_original_never_replays_legacy_uncertain_publication(repos
     apartment=await apartments.upsert_discovered(make_ad())
     await apartments.mark_publication_uncertain(apartment.id)
     assert await reserve_original(sessions,await apartments.get(apartment.id)) is None
+
+
+@pytest.mark.asyncio
+async def test_hosted_refill_reads_detail_when_search_has_only_district(repositories, monkeypatch):
+    from app.rental_feed import refill
+    apartments, _, sessions = repositories
+    calls = []
+    class Feed:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def search(self, route, page):
+            calls.append(('search', page))
+            return {'items': [{'id': 991991, 'status_id': 2, 'price': 30000,
+                'params': [{'name': 'Район Бишкека', 'value': 'ЦУМ'}]}]}
+        async def detail(self, source_id):
+            calls.append(('detail', source_id))
+            return {'id': source_id, 'full': True}
+    monkeypatch.setattr('app.rental_feed.PublicFeed', Feed)
+    monkeypatch.setattr('app.rental_feed.parsed_public_ad', lambda raw: make_ad(
+        lalafo_id=raw['id'], rooms='1' if raw.get('full') else '', district='ЦУМ', price=30000))
+    runtime = SimpleNamespace(workflow_data={'settings': Settings(), 'apartments': apartments})
+    await refill(runtime)
+    assert ('detail', 991991) in calls
+    assert calls[0] == ('search', 1)
+    async with sessions() as session:
+        state = await session.get(RentalFeedState, 'primary_feed')
+        assert state.value['stored'] == 1
+        assert state.value['last_error'] is None
