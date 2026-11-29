@@ -72,15 +72,15 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>{safe_title}</title>
   <script id="telegram-sdk" async src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {{ color-scheme: light; font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; font-optical-sizing: auto; --accent: #116960; --muted: #737579; --surface: #fff; }}
     * {{ box-sizing: border-box; }}
-    body {{ margin: 0; background: #fff; color: #141619; }}
-    main {{ position: relative; max-width: 480px; margin: 0 auto; padding: 28px 18px calc(22px + env(safe-area-inset-bottom)); }}
-    .back-button {{ position: absolute; top: 23px; left: 18px; width: auto; min-height: 30px; padding: 3px 0; border-radius: 6px; background: transparent; color: var(--accent); font-size: 14px; font-weight: 500; }}
+    body {{ margin: 0; background: #f5f8f7; color: #132621; }}
+    main {{ position: relative; max-width: 480px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom)); }}
+    .back-button {{ position: absolute; top: calc(16px + env(safe-area-inset-top)); left: 18px; width: auto; min-height: 44px; padding: 3px 0; border-radius: 6px; background: transparent; color: var(--accent); font-size: 14px; font-weight: 500; }}
     .brand {{ text-align: center; font-size: 18px; font-weight: 800; color: var(--accent); margin: 0 0 18px; }}
     h1 {{ text-align: center; font-size: 32px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 10px; }}
     h1, .brand, .plan-heading, .plan-price, #pay-now {{ font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }}
@@ -101,22 +101,18 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     .photos {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }}
     .photos img {{ width: 100%; height: 140px; object-fit: cover; border-radius: 12px; }}
     .details {{ white-space: pre-line; font-size: 16px; line-height: 1.6; }}
-    .tariff-button {{ position: relative; display: block; text-align: left; padding: 20px; border: 1px solid #d7d8da; border-radius: 13px; background: #fff; color: #141619; margin: 0 0 14px; min-height: 120px; }}
-    .tariff-button[aria-pressed="true"] {{ border: 1.5px solid var(--accent); background: #f0f7f6; }}
-    .plan-heading {{ display: flex; align-items: center; gap: 12px; font-size: 17px; line-height: 1.3; padding-right: 68px; }}
-    .plan-icon {{ width: 23px; height: 23px; flex: 0 0 23px; color: var(--accent); }}
-    .plan-price {{ display: block; font-size: 32px; font-weight: 800; letter-spacing: -.6px; margin: 10px 0 2px; line-height: 1.1; }}
-    .plan-note {{ display: block; color: #747679; font-size: 15px; font-weight: 400; line-height: 1.4; }}
-    .popular {{ position: absolute; right: 12px; top: 12px; border-radius: 30px; background: var(--accent); color: #fff; padding: 5px 9px; font-size: 11px; font-weight: 500; }}
-    .forever-offer {{ margin: 0; }}
-    #pay-now {{ margin-top: 30px; font-size: 22px; }}
+    .tariff-button {{ display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 12px; text-align: left; padding: 16px 12px; border: 1px solid #bdccc6; border-radius: 16px; background: #fff; color: #132621; margin: 0 0 10px; min-height: 68px; }}
+    .tariff-button[aria-pressed="true"] {{ border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: #e6f4ed; }}
+    .plan-marker {{ width: 20px; height: 20px; border: 1px solid #72877f; border-radius: 50%; }}
+    .tariff-button[aria-pressed="true"] .plan-marker {{ border: 6px solid var(--accent); background: white; }}
+    .plan-heading {{ font-size: 16px; line-height: 1.25; }}
+    .plan-price {{ font-size: 20px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }}
+    #pay-now {{ margin-top: 16px; min-height: 54px; font-size: 19px; }}
     .agreement-caption {{ text-align: center; font-size: 13px; font-weight: 400; color: #818387; line-height: 1.5; margin: 14px 10px 0; }}
     .terms-link {{ color: var(--accent); text-underline-offset: 2px; }}
-    @media (max-width: 380px) {{ .plan-heading {{ font-size: 16px; gap: 10px; }} }}
-    @media (max-width: 350px) {{ h1 {{ font-size: 28px; }} .plan-heading {{ font-size: 16px; gap: 8px; padding-right: 65px; }} .tariff-button {{ padding: 17px; }} .popular {{ font-size: 10px; padding: 5px 7px; right: 9px; }} }}
     .agreement-dialog {{ width: min(92vw, 460px); max-height: 82vh; border: 1px solid #879b9260; border-radius: 16px; padding: 20px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #172b24); }}
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
-    .access-benefits {{ margin: 12px 0 18px; text-align: left; font-size: 14px; line-height: 1.5; }}
+    .access-benefits {{ margin: 14px 0; padding-left: 4px; color: #40584e; text-align: left; font-size: 14px; line-height: 1.5; }}
     .access-benefits p {{ margin: 6px 0; }}
     .hidden {{ display: none !important; }}
   </style>
@@ -125,19 +121,20 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
 <main id="lifetime-checkout">
   <button id="back" class="back-button" aria-label="Назад">← Назад</button>
   <div class="brand">Rentify</div>
-  <h1 id="title">Контакты квартир — напрямую</h1>
-  <p id="intro" class="intro">Доступ ко всем контактам для прямой связи</p>
+  <h1 id="title">Контакты квартир</h1>
+  <p id="intro" class="intro">Выберите тариф</p>
   <div id="status" class="status hidden" role="status" aria-live="polite"></div>
   <a id="other-apartments" class="button secondary hidden" href="https://t.me/rentifykg">Смотреть актуальные квартиры</a>
   <div id="tariff-description">
     <button id="pay-weekly" class="tariff-button" aria-pressed="true"{'' if payment_urls else ' disabled'}>
-      <span class="plan-heading">Недельный доступ</span>
-      <span class="plan-price">{WEEK_PRICE} сом</span><span class="plan-note">7 дней</span>
+      <span class="plan-marker" aria-hidden="true"></span>
+      <span class="plan-heading">На 7 дней</span>
+      <span class="plan-price">{WEEK_PRICE} сом</span>
     </button>
     <button id="pay-lifetime" class="tariff-button" aria-pressed="false"{'' if payment_urls else ' disabled'}>
-      <span class="popular">Без продления</span>
-      <span class="plan-heading"><svg class="plan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>Бессрочный доступ</span>
-      <span class="plan-price">{LIFETIME_PRICE} сом</span><span class="plan-note">Навсегда</span>
+      <span class="plan-marker" aria-hidden="true"></span>
+      <span class="plan-heading">Навсегда</span>
+      <span class="plan-price">{LIFETIME_PRICE} сом</span>
     </button>
   </div>
   <section id="access-benefits" class="access-benefits" aria-label="Условия доступа">
@@ -145,7 +142,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     <p>{LIFETIME_PRICE} - все контакты навсегда</p>
   </section>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
-  <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Получить доступ</button>
+  <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплатить {WEEK_PRICE} сом</button>
   <p id="agreement-caption" class="agreement-caption">Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
   <a id="privacy" class="privacy hidden">Политика конфиденциальности</a>
   <section id="checkout" class="checkout hidden">
@@ -287,9 +284,9 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (approved || apartmentUnavailable || data.status === "rejected") {{ paymentExpected = false; pausePaymentPolling(); }}
     const waiting = serverWaiting && !tariffsView;
     if (waiting) selectedPlan = data.plan;
-    el("title").textContent = approved ? "Квартира" : waiting ? "Оплата" : "Получить доступ";
+    el("title").textContent = approved ? "Квартира" : waiting ? "Оплата" : "Контакты квартир";
     show("title", !apartmentUnavailable);
-    el("intro").textContent = approved ? "" : waiting ? (data.plan === "weekly_7d" ? "7 дней · {WEEK_PRICE} сом" : data.plan === "lifetime" ? "Навсегда · {LIFETIME_PRICE} сом" : "Подтверждение ранее начатой оплаты") : "Доступ ко всем контактам для прямой связи";
+    el("intro").textContent = approved ? "" : waiting ? (data.plan === "weekly_7d" ? "7 дней · {WEEK_PRICE} сом" : data.plan === "lifetime" ? "Навсегда · {LIFETIME_PRICE} сом" : "Подтверждение ранее начатой оплаты") : "Выберите тариф";
     show("intro", !approved && !apartmentUnavailable);
     show("apartment", approved);
     show("phone", approved);
@@ -505,7 +502,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
   }};
   function updatePlanSelection() {{
-    el("pay-now").textContent = selectedPlan === "lifetime" ? "Получить доступ за {LIFETIME_PRICE} сом" : "Получить доступ за {WEEK_PRICE} сом";
+    el("pay-now").textContent = selectedPlan === "lifetime" ? "Оплатить {LIFETIME_PRICE} сом" : "Оплатить {WEEK_PRICE} сом";
     el("pay-lifetime").setAttribute("aria-pressed", String(selectedPlan === "lifetime"));
     el("pay-weekly").setAttribute("aria-pressed", String(selectedPlan === "weekly_7d"));
   }}
