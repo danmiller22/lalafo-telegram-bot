@@ -63,7 +63,7 @@ def test_telegram_init_data_rejects_tampering_and_stale_payload():
     ) is None
 
 
-def test_mini_app_page_has_two_contact_tariffs_and_privacy_link():
+def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
     html = mini_app_html()
 
     assert "/miniapp/api/session" in html
@@ -125,7 +125,8 @@ def test_mini_app_page_has_two_contact_tariffs_and_privacy_link():
     assert 'id="accept"' not in html
     assert 'id="availability"' not in html
     assert 'id="support"' not in html
-    assert 'id="privacy"' in html
+    assert 'id="privacy"' not in html
+    assert 'id="share-apartment"' not in html
     assert 'id="refresh"' not in html
     assert '"\n🔐 Депозит: "' not in html
     assert '"\\n🔐 Депозит: "' in html
