@@ -68,13 +68,13 @@ def test_mini_app_page_has_two_contact_tariffs_and_privacy_link():
 
     assert "/miniapp/api/session" in html
     assert "/miniapp/api/start" in html
-    assert "Доступ ко всем контактам для прямой связи" in html
-    assert "Бессрочный доступ" in html
-    assert "Недельный доступ" in html
+    assert "Выберите тариф" in html
+    assert ">Навсегда<" in html
+    assert ">На 7 дней<" in html
     assert "Одна оплата открывает номера всех актуальных квартир на 7 дней." not in html
     assert ">499 сом</span>" in html
     assert 'id="pay-now"' in html
-    assert ">Получить доступ</button>" in html
+    assert ">Оплатить 499 сом</button>" in html
     assert "500 сом" not in html and "699" not in html
     assert ">999 сом</span>" in html
     assert "Без ограничения срока" not in html
