@@ -103,7 +103,10 @@ async def configure_bot_profile(runtime: BotRuntime) -> None:
     me = await runtime.bot.get_me()
     # Telegram auto-links dotted domain-like display names. Keep the product
     # name plain so the bot header is never presented as an external link.
-    await runtime.bot.set_my_name(name="Arenda KG")
+    from app.branding import BOT_DESCRIPTION, BOT_SHORT_DESCRIPTION
+    await runtime.bot.set_my_name(name="Rentify")
+    await runtime.bot.set_my_description(description=BOT_DESCRIPTION)
+    await runtime.bot.set_my_short_description(short_description=BOT_SHORT_DESCRIPTION)
     # Customer navigation is entirely button-driven. /start remains an
     # internal Telegram deep-link transport, but is not advertised as a command.
     await runtime.bot.delete_my_commands()

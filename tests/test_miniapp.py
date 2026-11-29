@@ -72,9 +72,9 @@ def test_mini_app_page_has_two_contact_tariffs_and_privacy_link():
     assert "Бессрочный доступ" in html
     assert "Недельный доступ" in html
     assert "Одна оплата открывает номера всех актуальных квартир на 7 дней." not in html
-    assert ">399 сом</span>" in html
+    assert ">499 сом</span>" in html
     assert 'id="pay-now"' in html
-    assert ">Оплата</button>" in html
+    assert ">Получить доступ</button>" in html
     assert "500 сом" not in html and "699" not in html
     assert ">999 сом</span>" in html
     assert "Без ограничения срока" not in html
@@ -96,7 +96,7 @@ def test_mini_app_page_has_two_contact_tariffs_and_privacy_link():
     assert "Доступ откроется автоматически" in html
     assert "Проверить оплату" not in html
     assert "Оплата через Finik" not in html
-    assert "Оплатили 399 сом?" not in html
+    assert "Оплатили 499 сом?" not in html
     assert "Я оплатил(а) — открыть номер" not in html
     assert 'id="receipt-file"' not in html
     assert "receipt_data" not in html
@@ -113,7 +113,7 @@ def test_mini_app_page_has_two_contact_tariffs_and_privacy_link():
     assert first_screen.count("<button") == 4
     assert 'id="pay-personal"' not in html
     assert 'Под вас' not in html
-    assert '399 сом' in html
+    assert '499 сом' in html
     assert ">1499 сом</span>" not in html
     assert 'id="pay-forever"' not in html
     assert 'id="back"' in html

@@ -71,7 +71,7 @@ const tick = () => new Promise(setImmediate);
   // 4. Switching tariff releases the unopened checkout, then prefetches the new one.
   const order = [];
   const switching = setup((path, body) => {
-    order.push(path.split('/').pop() + ':' + body.plan);
+    if (!path.endsWith('/event')) order.push(path.split('/').pop() + ':' + body.plan);
     if (path.endsWith('/prepare')) return Promise.resolve(response({payment_url: url(body.plan), expires_at_ms: Date.now() + 300000}));
     if (path.endsWith('/discard')) return Promise.resolve(response({discarded: true}));
     if (path.endsWith('/start')) return Promise.resolve(response({status: 'awaiting_receipt', plan: body.plan, payment_url: url(body.plan)}));

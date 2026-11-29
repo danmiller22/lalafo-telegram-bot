@@ -8,7 +8,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 from app.payments.review import notify_payment_admin, notify_verified_payment_admin
 from app.listing_lifecycle import listing_expired
-from app.payment_plans import WEEK_PLAN, plan_label, plan_price
+from app.payment_plans import WEEK_PLAN, OFFERED_CONTACT_PLANS, plan_label, plan_price
 from app.telegram.keyboards import payment_reminder_keyboard
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ async def process_checkout_recoveries(runtime) -> int:
     signer = runtime.workflow_data["signer"]
     sent = 0
     for request in await payments.claim_payment_reminders():
-        if request.plan != WEEK_PLAN:
+        if request.plan not in OFFERED_CONTACT_PLANS:
             await payments.finish_payment_reminder(request.id, include_siblings=False)
             continue
         apartment = request.apartment
@@ -140,6 +140,13 @@ async def process_checkout_recoveries(runtime) -> int:
 
 async def run_payment_review_worker(runtime) -> None:
     while True:
+        try:
+            from app.access_delivery import recover
+            from app.business_monitor import check
+            await recover(runtime)
+            await check(runtime)
+        except Exception as exc:
+            logger.warning("Delivery / business monitor iteration: %s", type(exc).__name__)
         try:
             await process_payment_reviews(runtime)
         except Exception:

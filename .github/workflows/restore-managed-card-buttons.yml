@@ -6,6 +6,10 @@ on:
         description: Update all recorded public card text and buttons (no new messages)
         type: boolean
         default: false
+      recent_hours:
+        description: Restrict edits to recent cards; 0 preserves the full-history mode
+        type: number
+        default: 0
       buttons_only:
         description: Update only buttons, preserving card text
         type: boolean
@@ -33,6 +37,7 @@ jobs:
       FOLLOW_PUBLICATION_RUN: ${{ inputs.follow_publication_run }}
       BUTTONS_ONLY: ${{ inputs.buttons_only }}
       ALL_PUBLIC_CARDS: ${{ inputs.all_public_cards }}
+      RECENT_HOURS: ${{ inputs.recent_hours }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

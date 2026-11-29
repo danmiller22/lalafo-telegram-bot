@@ -44,7 +44,7 @@ def test_primary_search_includes_studios_one_and_two_room_apartments():
     params = dict(LalafoClient._search_params(DEFAULT_SEARCH_URL, 1))
     assert set(
       params[key] for key in params if key.startswith("parameters[69]")
-    ) == {"15496", "2773", "2774"}
+    ) == {"15496", "2773"}
     assert [
         params[key] for key in params if key.startswith("parameters[2149]")
     ] == ["19057"]
@@ -81,7 +81,7 @@ def test_supplementary_search_uses_central_owner_pool():
         params = dict(LalafoClient._search_params(url, 1))
         assert set(
             params[key] for key in params if key.startswith("parameters[69]")
-        ) == {"15496", "2773", "2774"}
+        ) == {"15496", "2773"}
         assert {
             params[key] for key in params if key.startswith("parameters[2149]")
         } == {"19057"}
@@ -284,7 +284,7 @@ async def test_detail_api_fallback_rejects_mismatched_id():
 def test_inventory_search_includes_studios_one_and_two_rooms():
     for url in INVENTORY_SEARCH_URLS:
         params = LalafoClient._search_params(url, 1)
-        assert {value for key,value in params if key.startswith("parameters[69]")} == {"15496", "2773", "2774"}
+        assert {value for key,value in params if key.startswith("parameters[69]")} == {"15496", "2773"}
 
 @pytest.mark.asyncio
 async def test_detail_html_parser_does_not_block_customer_event_loop(monkeypatch):

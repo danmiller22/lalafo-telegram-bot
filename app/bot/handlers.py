@@ -66,9 +66,9 @@ def _start_payload(message: Message) -> str:
 
 async def _show_main_menu(message: Message, settings: Settings) -> None:
     await message.answer(
-        "🏠 Сервис аренды квартир\n\n"
-        "Здесь можно получить контакт по объявлению из группы или разместить "
-        "собственную заявку «Ищу квартиру».",
+        "🏠 Rentify — квартиры в Бишкеке\n\n"
+        f"Доступ ко всем доступным контактам — {WEEK_PRICE} сом на 7 дней. "
+        "Выберите квартиру в витрине и нажмите «Посмотреть номер».",
         reply_markup=main_menu_keyboard(
             settings.support_bot_url,
             include_admin=bool(
@@ -123,22 +123,13 @@ async def start_handler(
             profile=await matching.profile(message.from_user.id),
         )
         return
-    if not payload or payload == "lalafo":
-        if matching is None:
-            # Keep direct unit-level callers and emergency deployments usable
-            # when the matching repository has not been wired yet.
-            await _show_main_menu(message, settings)
-            await state.clear()
-            return
-        await show_hot_start(
-            message,
-            bot=bot,
-            matching=matching,
-            signer=signer,
-            settings=settings,
-            state=state,
-            source="lalafo" if payload == "lalafo" else "telegram",
-        )
+    if not payload or payload == "lalafo" or payload.startswith("src_"):
+        from app.analytics import record_event
+        if matching is not None:
+            await record_event(getattr(matching, "sessions", None), message.from_user.id, "start",
+                               source="lalafo" if payload == "lalafo" else payload[4:] if payload.startswith("src_") else "telegram")
+        await _show_main_menu(message, settings)
+        await state.clear()
         return
     await state.clear()
     if payload.startswith("pay_"):

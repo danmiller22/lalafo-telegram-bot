@@ -63,18 +63,12 @@ async def test_plain_start_shows_wanted_ad_button():
 
     state.clear.assert_awaited_once()
     markup = message.answer.await_args.kwargs["reply_markup"]
-    assert markup.inline_keyboard[0][0].callback_data == "matching:mine"
-    assert [button.callback_data for button in markup.inline_keyboard[1]] == [
-        "matching:start",
-        "matching:toggle",
+    assert markup.inline_keyboard[0][0].url == "https://t.me/rentifykg"
+    assert [row[0].callback_data for row in markup.inline_keyboard[1:]] == [
+        "menu:favorites", "menu:about", "wanted:new", "menu:mywanted", "menu:support", "menu:privacy"
     ]
-    assert markup.inline_keyboard[2][0].callback_data == "wanted:new"
-    assert markup.inline_keyboard[3][0].callback_data == "menu:mywanted"
-    assert markup.inline_keyboard[4][0].callback_data == "menu:privacy"
-    assert [button.callback_data for button in markup.inline_keyboard[5]] == [
-        "menu:support",
-        "menu:status",
-    ]
+    assert all(not (button.callback_data or "").startswith("matching:")
+               for row in markup.inline_keyboard for button in row)
 
 
 @pytest.mark.asyncio
@@ -95,7 +89,7 @@ async def test_russian_start_alias_opens_the_same_menu():
         state=state,
     )
 
-    assert "Сервис аренды квартир" in message.answer.await_args.args[0]
+    assert "Rentify — квартиры в Бишкеке" in message.answer.await_args.args[0]
     state.clear.assert_awaited_once()
 
 
@@ -305,10 +299,11 @@ async def test_apartment_start_link_survives_cloud_signer_mismatch():
     )
 
     service.contact_status.assert_awaited_once_with(100, 152)
-    assert message.answer.await_args.args[0] == "Бессрочный доступ к контактам — 499 сом."
+    assert message.answer.await_args.args[0] == "Доступ к контактам: 7 дней — 499 сом, бессрочно — 999 сом."
     markup = message.answer.await_args.kwargs["reply_markup"]
     assert [row[0].text for row in markup.inline_keyboard] == [
-        "Бессрочный доступ — 499 сом",
+        "Доступ на 7 дней — 499 сом",
+        "Бессрочный доступ — 999 сом",
         "🔒 Политика конфиденциальности",
     ]
 
@@ -331,7 +326,7 @@ async def test_malformed_apartment_start_link_falls_back_to_main_menu():
         state=state,
     )
 
-    assert "Сервис аренды квартир" in message.answer.await_args.args[0]
+    assert "Rentify — квартиры в Бишкеке" in message.answer.await_args.args[0]
     assert "Ссылка недействительна" not in message.answer.await_args.args[0]
 
 

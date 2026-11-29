@@ -36,7 +36,7 @@ async def test_telegram_collector_accepts_two_rooms_and_skips_published_and_thre
     two_rooms = make_ad(lalafo_id=-101, source_url="https://t.me/bishkekarendakv/101", rooms="2")
     monkeypatch.setattr("scripts.collect_telegram_inventory.fetch_telegram_apartments", AsyncMock(return_value=[old, two_rooms, make_ad(lalafo_id=-103, source_url="https://t.me/bishkekarendakv/103", rooms="1", phone="+996700000103"), make_ad(lalafo_id=-102, rooms="3", source_url="https://t.me/bishkekarendakv/102")]))
     result = await collect(Settings(), apartments, InventoryRepository(sessions))
-    assert result == {"fetched": 4, "stored": 2, "queued": 2}
+    assert result == {"fetched": 4, "stored": 1, "queued": 0}
 
 
 @pytest.mark.asyncio

@@ -55,7 +55,7 @@ def test_payment_faq_gives_only_customer_facing_instructions():
 
 def test_service_name_is_not_auto_linked_as_a_domain():
     answer = FAQ_BY_KEY["about"].answer
-    assert "Arenda.\u2060KG" in answer
+    assert "Rentify" in answer
     assert "Arenda.KG" not in answer
 
 
@@ -73,7 +73,7 @@ def test_support_menu_is_short_and_explains_the_service():
     assert len(FAQ_BY_KEY) == 5
     assert "автоматический отбор" not in SUPPORT_MENU_TEXT
     assert "риелторы" not in SUPPORT_MENU_TEXT
-    assert "автоматический отбор" in FAQ_BY_KEY["about"].answer
+    assert "отобранные ИИ" in FAQ_BY_KEY["about"].answer
     assert "риелторы" in FAQ_BY_KEY["about"].answer
     assert "не отвечаем" in FAQ_BY_KEY["about"].answer
 

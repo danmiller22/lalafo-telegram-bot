@@ -118,3 +118,16 @@ async def test_postgres_personal_reservations_deduplicate_concurrent_seeders(pos
     assert sum(counts) == 25
     async with sessions() as session:
         assert await session.scalar(select(func.count(PersonalMatchReservation.id))) == 25
+
+
+async def test_postgres_first_touch_and_paid_delivery_are_reserved_once(postgres_repositories):
+    from app.analytics import record_event
+    from app.access_delivery import claim
+    from app.models import CustomerAcquisition, RevenueEvent
+    _,_,sessions=postgres_repositories
+    await asyncio.gather(*(record_event(sessions,42,'card_opened',source='lalafo',dedupe_key='open:one') for _ in range(10)))
+    async with sessions() as session:
+        assert await session.scalar(select(func.count()).select_from(CustomerAcquisition))==1
+        assert await session.scalar(select(func.count()).select_from(RevenueEvent))==1
+    claims=await asyncio.gather(*(claim(sessions,123) for _ in range(10)))
+    assert claims.count(True)==1

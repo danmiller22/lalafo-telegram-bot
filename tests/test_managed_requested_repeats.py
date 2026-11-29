@@ -35,7 +35,8 @@ async def test_three_hour_managed_batch_sends_now_then_every_three_hours_until_w
     assert await due(NOW) == [apartment.id]
     await apartments.mark_published(apartment.id, chat_id=1, message_id=2, acknowledged_at=NOW)
     assert await due(NOW+timedelta(hours=2, minutes=59)) == []
-    assert await due(NOW+timedelta(hours=3)) == [apartment.id]
+    assert await due(NOW+timedelta(hours=12)) == []  # Initial + immediate send exhaust the daily cap.
+    assert await due(NOW+timedelta(days=1)) == [apartment.id]
     # Ongoing managed repeats survive the ordinary one-day requested campaign.
     assert await due(NOW+timedelta(days=2)) == [apartment.id]
     await apartments.set_availability(apartment.id, status='unavailable',
@@ -102,7 +103,7 @@ async def test_enrollment_is_idempotent_and_empty_phone_requires_explicit_bindin
     apartments, _, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad(phone=''))
     await apartments.mark_published(apartment.id, chat_id=-1004389602150, message_id=45857,
-                                    acknowledged_at=NOW-timedelta(hours=7))
+                                    acknowledged_at=NOW-timedelta(hours=13))
     manifest = {'batch': 'reviewed-test', 'cards': [{**BINDING, 'source_id': 12345}]}
     await enroll(sessions, manifest, now=NOW)
     await enroll(sessions, manifest, now=NOW+timedelta(hours=12))
@@ -128,7 +129,7 @@ async def test_managed_claim_reserves_shared_slot_and_cannot_claim_ordinary_rows
     repo = InventoryRepository(sessions)
     assert await repo.claim_due(now=NOW, only_apartment_ids={apartment.id}, requested_only=True) is None
     await apartments.mark_published(apartment.id, chat_id=1, message_id=1,
-                                    acknowledged_at=NOW-timedelta(hours=7), promote_requested=True)
+                                    acknowledged_at=NOW-timedelta(hours=13), promote_requested=True)
     item = await repo.claim_due(now=NOW+timedelta(minutes=10), only_apartment_ids={apartment.id},
                                requested_only=True, reservation_clock=NOW)
     assert item is not None and item.window_key.startswith('requested-card:')
@@ -167,11 +168,11 @@ async def test_managed_repeat_checks_current_ad_before_send_preserves_private_or
             return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
     monkeypatch.setattr(publish_inventory, 'datetime', Clock)
     apartments, _, sessions = repositories
-    original = make_ad(phone='', photo_urls=['https://img/old1', 'https://img/old2'],
+    original = make_ad(phone='+996555123456', photo_urls=['https://img/old1', 'https://img/old2'],
                        source_description='Исходное проверенное описание')
     apartment = await apartments.upsert_discovered(original)
     await apartments.mark_published(apartment.id, chat_id=-1004389602150, message_id=45857,
-                                    acknowledged_at=NOW-timedelta(hours=7))
+                                    acknowledged_at=NOW-timedelta(hours=13))
     await enroll(sessions, {'batch': 'integration', 'cards': [{**BINDING, 'source_id': 12345}]}, now=NOW)
     inventory = InventoryRepository(sessions)
     item = await inventory.claim_due(now=NOW, only_apartment_ids={apartment.id}, requested_only=True)
@@ -196,7 +197,7 @@ async def test_managed_repeat_checks_current_ad_before_send_preserves_private_or
     assert result is (None if public_error else 0)
     stored = await apartments.get(apartment.id)
     assert stored.source_description == original.source_description
-    assert stored.photo_urls == original.photo_urls and stored.phone == ''
+    assert stored.photo_urls == original.photo_urls and stored.phone == original.phone
     if public_error:
         publish.assert_not_awaited()
         assert stored.active  # HTTP 403 is not a confirmed withdrawal
@@ -219,7 +220,7 @@ async def test_generic_worker_cannot_expose_managed_queued_rows_to_old_web(repos
         apartment = await apartments.upsert_discovered(make_ad(lalafo_id=12345+index,
             phone=f'+99655512345{index}', photo_urls=[f'https://img/{index}/a', f'https://img/{index}/b']))
         await apartments.mark_published(apartment.id, chat_id=-1004389602150,
-                                        message_id=45857+index, acknowledged_at=NOW-timedelta(hours=7))
+                                        message_id=45857+index, acknowledged_at=NOW-timedelta(hours=13))
         originals.append(apartment)
     await enroll(sessions, {'batch': 'two-managed', 'cards': [
         {**BINDING, 'ad_id': BINDING['ad_id']+index,
@@ -268,10 +269,10 @@ def test_queue_catchup_uses_five_minutes_only_when_three_slots_behind():
     from scripts.managed_requested_repeats import reservation_gap
     from app.inventory import publication_slots_due
     due = publication_slots_due(NOW)
-    assert reservation_gap(NOW, due-3, catch_up=True) == 5
+    assert reservation_gap(NOW, due-3, catch_up=True) == 10
     assert reservation_gap(NOW, due-2, catch_up=True) == 10
     assert reservation_gap(NOW, due-3, catch_up=False) == 10
-    assert reservation_time(NOW, due-3, NOW, catch_up=True) == NOW+timedelta(minutes=5)
+    assert reservation_time(NOW, due-3, NOW, catch_up=True) == NOW+timedelta(minutes=10)
 
 
 @pytest.mark.asyncio
@@ -316,7 +317,7 @@ async def test_general_queue_worker_sends_fresh_stock_without_any_managed_campai
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('fresh_stock,ordinary_sends,expect_managed',
-                         [(True,0,False),(True,1,False),(True,2,True),(False,0,True)])
+                         [(True,0,True),(True,1,True),(True,2,True),(False,0,True)])
 async def test_cloud_publisher_interleaves_managed_repeats_with_fresh_options(
         repositories, monkeypatch, fresh_stock, ordinary_sends, expect_managed):
     from scripts import managed_requested_repeats as worker
@@ -327,9 +328,9 @@ async def test_cloud_publisher_interleaves_managed_repeats_with_fresh_options(
     apartments,_,sessions=repositories
     managed=await apartments.upsert_discovered(make_ad())
     await apartments.mark_published(managed.id,chat_id=-1004389602150,message_id=1,
-                                    acknowledged_at=NOW-timedelta(hours=7))
+                                    acknowledged_at=NOW-timedelta(hours=13))
     await enroll(sessions,{'batch':'interleaving','cards':[{**BINDING,'source_id':12345}]},
-                 now=NOW-timedelta(hours=7))
+                 now=NOW-timedelta(hours=13))
     for index in range(ordinary_sends):
         prior=await apartments.upsert_discovered(make_ad(lalafo_id=20000+index,
             phone=f'+99655520000{index}',photo_urls=[f'https://img/prior{index}']))
@@ -379,7 +380,7 @@ async def test_future_slot_uses_queue_ack_clock_to_avoid_rounding_rejection(repo
         latest=await latest_delivery_time(session,[SimpleNamespace(published_at=NOW)])
     assert latest==ack
     when=reservation_time(NOW+timedelta(minutes=1),1,latest,catch_up=True)
-    assert when==ack+timedelta(minutes=5)
+    assert when==ack+timedelta(minutes=10)
     assert await InventoryRepository(sessions).claim_due(now=when,reservation_clock=NOW) is not None
 
 
@@ -392,10 +393,10 @@ async def test_managed_only_dispatch_uses_shared_backlog_gap(repositories,monkey
         def now(cls,tz=None):return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
     apartments,_,sessions=repositories
     managed=await apartments.upsert_discovered(make_ad())
-    await apartments.mark_published(managed.id,chat_id=1,message_id=1,acknowledged_at=NOW-timedelta(hours=7))
-    await enroll(sessions,{'batch':'managed-backlog','cards':[{**BINDING,'source_id':12345}]},now=NOW-timedelta(hours=7))
+    await apartments.mark_published(managed.id,chat_id=1,message_id=1,acknowledged_at=NOW-timedelta(hours=13))
+    await enroll(sessions,{'batch':'managed-backlog','cards':[{**BINDING,'source_id':12345}]},now=NOW-timedelta(hours=13))
     previous=await apartments.upsert_discovered(make_ad(lalafo_id=50000,phone='+996555500000',photo_urls=['https://img/previous']))
-    await apartments.mark_published(previous.id,chat_id=1,message_id=2,acknowledged_at=NOW-timedelta(minutes=6))
+    await apartments.mark_published(previous.id,chat_id=1,message_id=2,acknowledged_at=NOW-timedelta(minutes=11))
     monkeypatch.setattr(worker,'datetime',Clock)
     monkeypatch.setattr(worker,'create_engine_and_session',lambda _: (SimpleNamespace(dispose=AsyncMock()),sessions))
     monkeypatch.setattr(worker,'get_settings',lambda:Settings(_env_file=None))

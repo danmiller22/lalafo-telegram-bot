@@ -23,9 +23,9 @@ def test_two_periods_publish_eighty_with_adaptive_mix(ordinary,total,agents):
     used = {p.apartment.id for p in first}
     second = plan_period([a for a in stock if a.id not in used],period_start=start+timedelta(minutes=630),prior_total=len(first), prior_non_owners=sum(p.apartment.seller_type != "owner" for p in first), rng=random.Random(2))
     rows = first+second
-    assert len(rows) == total and len({p.apartment.id for p in rows}) == total
-    assert sum(p.apartment.seller_type=='realtor' for p in rows) == agents
-    assert agents*100 <= total*20
+    assert len(rows) == 100 and len({p.apartment.id for p in rows}) == 100
+    assert sum(p.apartment.seller_type=='realtor' for p in rows) == max(0,100-ordinary)
+    assert sum(p.apartment.seller_type=='owner' for p in rows) == min(100,ordinary)
 
 
 @pytest.mark.asyncio

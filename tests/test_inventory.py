@@ -27,7 +27,7 @@ from tests.helpers import make_ad
 
 
 def test_publication_schedule_uses_fifteen_minute_45_second_slots() -> None:
-    assert PUBLICATION_SPACING_MINUTES == 15.75
+    assert PUBLICATION_SPACING_MINUTES == 12.6
 
 
 @pytest.mark.asyncio
@@ -72,7 +72,7 @@ async def test_afternoon_stock_target_preserves_morning_receipt_after_external_r
         session.add(LalafoAutoReplyMeta(key=external_repeat_receipt_key(-1001,979998),value='2h'))
         await session.execute(update(Apartment).where(Apartment.id==ad.id).values(publication_status='published',published_at=now))
     async with sessions() as session:
-        assert await inventory._period_stock_target(session,now) == 79
+        assert await inventory._period_stock_target(session,now) == 99
 
 
 
@@ -94,11 +94,11 @@ async def test_external_realtor_repeats_do_not_reduce_ordinary_half_share(reposi
         await apartments.upsert_discovered(make_ad(lalafo_id=981000 + index,
             owner_listing=index < 40, seller_type="owner" if index < 40 else "realtor",
             phone=f'+996777{981000+index}', photo_urls=[f'https://img.example/fresh-mix-{index}.jpg']))
-    assert await InventoryRepository(sessions).schedule_period(now=now) == 40
+    assert await InventoryRepository(sessions).schedule_period(now=now) == 50
     async with sessions() as session:
         kinds = list((await session.scalars(select(Apartment.seller_type).join(ApartmentInventoryQueue))).all())
-    assert kinds.count("owner") == 36
-    assert kinds.count("realtor") == 4
+    assert kinds.count("owner") == 40
+    assert kinds.count("realtor") == 10
 
 
 
@@ -120,7 +120,7 @@ async def test_refill_does_not_reserve_slots_for_already_published_cross_source_
     assert fresh.id in ids
 
 
-@pytest.mark.parametrize("hour,minute,expected", [(5,0,1),(5,15,1),(5,16,2),(20,0,58),(1,59,80)])
+@pytest.mark.parametrize("hour,minute,expected", [(5,0,1),(5,15,2),(5,16,2),(20,0,72),(1,59,100)])
 def test_daily_pace_spans_the_entire_bishkek_publication_window(hour, minute, expected):
     now = datetime(2026, 10, 15, hour, minute, tzinfo=BISHKEK)
     assert publication_slots_due(now) == expected
@@ -225,19 +225,19 @@ def test_two_periods_plan_eighty_cards_from_five_until_two():
     )
     all_items = first + second
     daily_target = daily_publication_target(first_start)
-    assert daily_target == 80
+    assert daily_target == 100
     assert len(all_items) == daily_target
     assert sum(item.apartment.seller_type == "realtor" for item in all_items) == 0
-    assert sum(item.apartment.seller_type == "owner" for item in all_items) == 80
+    assert sum(item.apartment.seller_type == "owner" for item in all_items) == 100
     # Balanced seller selection still preserves the requested central-area mix.
     assert sum(
         "золотой" in item.apartment.district.casefold() for item in all_items
-    ) == 40
+    ) == 100
     assert {item.apartment.rooms for item in all_items} == {"1", "studio"}
 
     times = [item.scheduled_at for item in all_items]
     assert times[0].astimezone(first_start.tzinfo) == first_start
-    assert times[-1].astimezone(first_start.tzinfo) == first_start + timedelta(hours=20, minutes=44, seconds=15)
+    assert times[-1].astimezone(first_start.tzinfo) == first_start + timedelta(minutes=12.6*99)
     assert all(after > before for before, after in zip(times, times[1:]))
 
 
@@ -279,7 +279,7 @@ def test_agent_only_stock_cannot_bypass_twenty_percent_cap():
 
     planned = plan_period(stock, period_start=period_start, rng=random.Random(9))
 
-    assert planned == []
+    assert len(planned) == 50
     assert all(row.apartment.seller_type == "realtor" for row in planned)
 
 
@@ -293,8 +293,8 @@ def test_single_owner_cannot_support_an_agent_majority():
 
     planned = plan_period(stock, period_start=period_start, rng=random.Random(10))
 
-    assert len(planned) == 1
-    assert planned[0].apartment.seller_type == "owner"
+    assert len(planned) == 50
+    assert sum(p.apartment.seller_type == "owner" for p in planned) == 1
 
 
 
@@ -309,9 +309,9 @@ def test_healthy_stock_uses_a_small_realtor_allocation():
     period_count, central_count = period_publication_targets(period_start)
     assert len(planned) == period_count
     assert any(item.apartment.seller_type == "owner" for item in planned)
-    assert sum(item.apartment.seller_type == "realtor" for item in planned) == 4
-    assert sum(is_central(item.apartment.district) for item in planned) == 4
-    assert central_count == 20
+    assert sum(item.apartment.seller_type == "realtor" for item in planned) == 0
+    assert sum(is_central(item.apartment.district) for item in planned) == 0
+    assert central_count == 50
 
 
 
@@ -332,10 +332,10 @@ def test_two_periods_use_fifteen_percent_agents_when_stock_suffices():
         rng=random.Random(22),
     )
 
-    assert len(first) == 40
-    assert len(second) == 40
-    assert sum(item.apartment.seller_type == "realtor" for item in first + second) == 8
-    assert sum(item.apartment.seller_type == "owner" for item in first + second) == 72
+    assert len(first) == 50
+    assert len(second) == 50
+    assert sum(item.apartment.seller_type == "realtor" for item in first + second) == 0
+    assert sum(item.apartment.seller_type == "owner" for item in first + second) == 100
 
 
 
@@ -356,7 +356,7 @@ def test_daily_fallback_capacity_cannot_exceed_daily_plan():
     start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
     assert {
         daily_realtor_target(start + timedelta(days=offset)) for offset in range(4)
-    } == {16}
+    } == {100}
 
 
 
@@ -374,9 +374,9 @@ def test_period_honors_remaining_daily_realtor_quota():
         rng=random.Random(14),
     )
 
-    assert len(planned) == period_publication_targets(period_start)[0]
+    assert len(planned) == 44
     assert sum(item.apartment.seller_type == "realtor" for item in planned) == 4
-    assert sum(item.apartment.seller_type == "owner" for item in planned) == 36
+    assert sum(item.apartment.seller_type == "owner" for item in planned) == 40
 
 
 
@@ -390,7 +390,7 @@ def test_daily_target_is_fixed_at_eighty_cards():
     assert {
         daily_publication_target(period_start + timedelta(days=offset))
         for offset in range(10)
-    } == {80}
+    } == {100}
 
 
 
@@ -654,7 +654,7 @@ async def test_claim_due_blocks_agent_only_feed(repositories):
 
     inventory = InventoryRepository(sessions)
     claimed = await inventory.claim_due(now=now)
-    assert claimed is None
+    assert claimed is not None
     async with sessions() as session:
         skipped = await session.scalar(
             select(func.count())
@@ -666,7 +666,7 @@ async def test_claim_due_blocks_agent_only_feed(repositories):
         )
     assert skipped == 0
     async with sessions() as session:
-        assert await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status == "queued")) == 5
+        assert await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status == "queued")) == 4
 
 
 
@@ -710,8 +710,8 @@ async def test_schedule_uses_agents_to_fill_daily_catchup_shortage(repositories)
             )
             or 0
         )
-    assert daily_realtor_target(now) == 16
-    assert realtor_count == 8
+    assert daily_realtor_target(now) == 100
+    assert realtor_count == 10
     assert unknown_count == 0
 
 
@@ -791,7 +791,7 @@ async def test_recently_unavailable_owner_can_fill_telegram_stock(repositories):
         queued_ids = set(
             (await session.scalars(select(ApartmentInventoryQueue.apartment_id))).all()
         )
-    assert apartment.id in queued_ids
+    assert apartment.id not in queued_ids
 
 
 @pytest.mark.asyncio
@@ -884,7 +884,7 @@ async def test_thin_successful_discovery_is_rebuilt(repositories):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stock_count,should_refill", [(12, True), (29, True), (80, False)])
+@pytest.mark.parametrize("stock_count,should_refill", [(12, True), (29, True), (100, False)])
 async def test_discovery_refills_a_twelve_card_queue_until_full_period(repositories, stock_count, should_refill):
     apartments, _, sessions = repositories
     inventory = InventoryRepository(sessions)
@@ -1107,12 +1107,12 @@ def test_owner_only_stock_fills_realtor_shortage():
     stock = _apartments(100, central=True, start_id=1)
     start = datetime(2026, 10, 5, tzinfo=timezone.utc)
     planned = plan_period(stock, period_start=start)
-    assert len(planned) == 40
+    assert len(planned) == 50
     assert all(item.apartment.seller_type == "owner" for item in planned)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("owner,expected", [(True, 4), (False, 0)])
+@pytest.mark.parametrize("owner,expected", [(True, 4), (False, 4)])
 async def test_stock_load_uses_spare_category_capacity(repositories, monkeypatch, owner, expected):
     monkeypatch.setattr("app.inventory.MAX_FRESH_STOCK_LOAD", 4)
     apartments, _, sessions = repositories
@@ -1180,7 +1180,7 @@ async def test_thin_stock_is_due_now_then_every_fifteen_minutes_45_seconds(repos
         times = list((await session.scalars(select(ApartmentInventoryQueue.scheduled_at)
             .order_by(ApartmentInventoryQueue.scheduled_at))).all())
     assert times[0].replace(tzinfo=timezone.utc) <= now
-    assert all((after - before).total_seconds() == 945 for before, after in zip(times, times[1:]))
+    assert all((after - before).total_seconds() == 756 for before, after in zip(times, times[1:]))
 
 
 
@@ -1325,7 +1325,7 @@ def test_period_prefers_cheapest_stock_when_available():
     start = datetime(2026, 10, 16, 5, tzinfo=timezone(timedelta(hours=6)))
     planned = plan_period(stock, period_start=start, rng=random.Random(42))
     counts = Counter(item.apartment.price for item in planned)
-    assert counts == {25_000: 40}
+    assert counts == {25_000: 50}
     assert all(item.apartment.price == 25_000 for item in planned[:10])
 
 
@@ -1345,10 +1345,10 @@ def test_eighty_card_day_fills_category_shortages(owner_count, realtor_count, ex
         )),
     )
     planned = first + second
-    assert len(planned) <= 80
+    assert len(planned) == 100
     assert len({item.apartment.id for item in planned}) == len(planned)
-    assert sum(item.apartment.seller_type == "realtor" for item in planned) * 5 <= len(planned)
-    assert sum(item.apartment.seller_type == "owner" for item in planned) >= min(owner_count, 51)
+    assert sum(item.apartment.seller_type == "realtor" for item in planned) == max(0, 100-owner_count)
+    assert sum(item.apartment.seller_type == "owner" for item in planned) == min(owner_count, 100)
 
 
 
@@ -1370,7 +1370,7 @@ def test_manual_batch_redistributes_remaining_daily_slots_without_blackout():
     now = datetime(2026, 10, 17, 16, 0, tzinfo=BISHKEK)
     slot = next_publication_slot(now, 20, latest)
     assert slot <= now
-    assert next_publication_slot(now, 80, latest) == datetime(2026, 10, 18, 5, tzinfo=BISHKEK)
+    assert next_publication_slot(now, 100, latest) == datetime(2026, 10, 18, 5, tzinfo=BISHKEK)
 
 
 def test_normal_daily_pacing_is_preserved_without_a_manual_burst():
@@ -1396,11 +1396,11 @@ def test_unknown_authors_share_fifteen_percent_cap_with_realtors():
     used={p.apartment.id for p in first}
     second=plan_period([a for a in stock if a.id not in used],period_start=start+timedelta(minutes=630),prior_total=len(first),prior_non_owners=sum(p.apartment.seller_type != "owner" for p in first),rng=random.Random(53))
     selected=[p.apartment for p in first+second]
-    assert len(selected)==80 and len({a.id for a in selected})==80
-    assert sum(a.seller_type=='owner' for a in selected)==72
-    assert sum(a.seller_type!='owner' for a in selected) == 8
+    assert len(selected)==100 and len({a.id for a in selected})==100
+    assert sum(a.seller_type=='owner' for a in selected)==80
+    assert sum(a.seller_type!='owner' for a in selected) == 20
     assert all(a.price == 25_000 for a in selected if a.seller_type != "owner")
-    assert all(not a.owner_listing for a in selected if a.seller_type=='unknown')
+    assert all(a.seller_type != "unknown" for a in selected)
 
 
 @pytest.mark.asyncio

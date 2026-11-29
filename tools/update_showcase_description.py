@@ -4,9 +4,10 @@ import json
 import os
 
 from aiogram import Bot
+from app.payment_plans import WEEK_PRICE
 
 CHAT_ID = -1004389602150
-LINE = 'Оплата у нас чисто символическая — 399 сом/неделя.'
+LINE = f'Оплата у нас чисто символическая — {WEEK_PRICE} сом/неделя.'
 
 
 async def main():
@@ -16,12 +17,13 @@ async def main():
             raise ValueError('UnexpectedShowcase')
         current = (chat.description or '').strip()
         requested = os.environ.get('SHOWCASE_DESCRIPTION', '').strip()
-        proposed = requested or (current if LINE in current else (current + '\n' + LINE).strip())
+        base = '\n'.join(line for line in current.splitlines() if not (line.strip().lower().startswith('оплата у нас') and 'символическ' in line.lower()))
+        proposed = requested or (base + '\n' + LINE).strip()
         if os.environ.get('APPLY_DESCRIPTION') != 'true':
             print(json.dumps({'current_description': current, 'proposed_description': proposed,
                               'length': len(proposed)}, ensure_ascii=False))
             return
-        if not 1 <= len(proposed) <= 255 or 'символическ' not in proposed.lower() or '399' not in proposed:
+        if not 1 <= len(proposed) <= 255 or 'символическ' not in proposed.lower() or str(WEEK_PRICE) not in proposed:
             raise ValueError('InvalidShowcaseDescription')
         if proposed != current:
             await bot.set_chat_description(CHAT_ID, description=proposed)
