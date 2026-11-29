@@ -40,7 +40,7 @@ def test_search_params_preserve_configured_filters():
     assert params["parameters[946][0]"] == "81537"
 
 
-def test_primary_search_includes_studios_one_and_two_room_apartments():
+def test_primary_search_includes_studios_and_one_room_apartments():
     params = dict(LalafoClient._search_params(DEFAULT_SEARCH_URL, 1))
     assert set(
       params[key] for key in params if key.startswith("parameters[69]")
@@ -75,7 +75,7 @@ async def test_access_error_retains_http_status_for_collector_report(method):
         await client.close()
 
 
-def test_supplementary_search_uses_central_owner_pool():
+def test_supplementary_search_uses_supported_rooms_and_owner_pool():
     assert len(ADDITIONAL_SEARCH_URLS) == 14
     for url in ADDITIONAL_SEARCH_URLS:
         params = dict(LalafoClient._search_params(url, 1))
@@ -281,7 +281,7 @@ async def test_detail_api_fallback_rejects_mismatched_id():
 
 
 
-def test_inventory_search_includes_studios_one_and_two_rooms():
+def test_inventory_search_includes_studios_and_one_room():
     for url in INVENTORY_SEARCH_URLS:
         params = LalafoClient._search_params(url, 1)
         assert {value for key,value in params if key.startswith("parameters[69]")} == {"15496", "2773"}

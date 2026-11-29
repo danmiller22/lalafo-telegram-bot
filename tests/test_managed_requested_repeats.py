@@ -18,7 +18,7 @@ BINDING = {'ad_id': 117338212, 'profile_id': 18194628,
 
 
 @pytest.mark.asyncio
-async def test_three_hour_managed_batch_sends_now_then_every_three_hours_until_withdrawn(repositories):
+async def test_managed_batch_flags_do_not_override_daily_limit_or_withdrawal(repositories):
     apartments, _, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad())
     await apartments.mark_published(apartment.id, chat_id=1, message_id=1,
@@ -265,7 +265,7 @@ async def test_public_room_id_works_independently_of_translation():
     assert (await refresh_managed_card(client, BINDING, make_ad())).rooms == '1'
 
 
-def test_queue_catchup_uses_five_minutes_only_when_three_slots_behind():
+def test_managed_queue_uses_native_ten_minute_minimum_even_when_behind():
     from scripts.managed_requested_repeats import reservation_gap
     from app.inventory import publication_slots_due
     due = publication_slots_due(NOW)

@@ -26,7 +26,7 @@ from app.models import Apartment, ApartmentInventoryQueue
 from tests.helpers import make_ad
 
 
-def test_publication_schedule_uses_fifteen_minute_45_second_slots() -> None:
+def test_publication_schedule_uses_twelve_minute_36_second_slots() -> None:
     assert PUBLICATION_SPACING_MINUTES == 12.6
 
 
@@ -208,7 +208,7 @@ def _apartments(count: int, *, central: bool, start_id: int, owner: bool = True)
     ]
 
 
-def test_two_periods_plan_eighty_cards_from_five_until_two():
+def test_two_periods_plan_one_hundred_cards_from_five_until_two():
     stock = _apartments(220, central=True, start_id=1) + _apartments(
         200, central=False, start_id=300
     )
@@ -273,7 +273,7 @@ def test_period_balances_low_middle_and_high_price_buckets():
 
 
 
-def test_agent_only_stock_cannot_bypass_twenty_percent_cap():
+def test_agent_only_stock_fills_owner_shortage_within_period_cap():
     stock = _apartments(100, central=True, start_id=1, owner=False)
     period_start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
 
@@ -285,7 +285,7 @@ def test_agent_only_stock_cannot_bypass_twenty_percent_cap():
 
 
 
-def test_single_owner_cannot_support_an_agent_majority():
+def test_single_owner_is_selected_with_realtor_backfill():
     stock = _apartments(1, central=True, start_id=1) + _apartments(
         100, central=True, start_id=100, owner=False
     )
@@ -299,7 +299,7 @@ def test_single_owner_cannot_support_an_agent_majority():
 
 
 
-def test_healthy_stock_uses_a_small_realtor_allocation():
+def test_healthy_owner_stock_does_not_require_realtor_allocation():
     owners = _apartments(80, central=False, start_id=1)
     realtors = _apartments(80, central=True, start_id=200, owner=False)
     period_start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
@@ -316,7 +316,7 @@ def test_healthy_stock_uses_a_small_realtor_allocation():
 
 
 
-def test_two_periods_use_fifteen_percent_agents_when_stock_suffices():
+def test_two_periods_use_owners_first_when_stock_suffices():
     owners = _apartments(160, central=True, start_id=1)
     realtors = _apartments(80, central=True, start_id=500, owner=False)
     first_start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
@@ -381,7 +381,7 @@ def test_period_honors_remaining_daily_realtor_quota():
 
 
 
-def test_daily_target_is_fixed_at_eighty_cards():
+def test_daily_target_is_fixed_at_one_hundred_cards():
     period_start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
 
     assert daily_publication_target(period_start) == daily_publication_target(
@@ -624,7 +624,7 @@ async def test_claim_due_prioritizes_central_card_for_daily_share(repositories):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("publication_clock")
-async def test_claim_due_blocks_agent_only_feed(repositories):
+async def test_claim_due_allows_agent_only_backfill(repositories):
     apartments, _, sessions = repositories
     now = datetime.now(timezone.utc)
     rows = []
@@ -760,7 +760,7 @@ async def test_ordinary_schedule_never_uses_old_publications(repositories):
 
 
 @pytest.mark.asyncio
-async def test_recently_unavailable_owner_can_fill_telegram_stock(repositories):
+async def test_recently_unavailable_owner_cannot_fill_telegram_stock(repositories):
     apartments, _, sessions = repositories
     now = datetime(2026, 11, 5, 10, 0, tzinfo=timezone.utc)
     apartment = await apartments.upsert_discovered(
@@ -1170,7 +1170,7 @@ async def test_unknown_author_is_scheduled(repositories, monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stock_size", [1, 2, 6, 11])
-async def test_thin_stock_is_due_now_then_every_fifteen_minutes_45_seconds(repositories, stock_size):
+async def test_thin_stock_is_due_now_then_every_twelve_minutes_36_seconds(repositories, stock_size):
     apartments, _, sessions = repositories
     now = datetime(2026, 10, 7, 2, 0, tzinfo=timezone.utc)
     for index in range(stock_size):
@@ -1329,8 +1329,8 @@ def test_period_prefers_cheapest_stock_when_available():
     assert all(item.apartment.price == 25_000 for item in planned[:10])
 
 
-@pytest.mark.parametrize("owner_count,realtor_count,expected_owners", [(120, 120, 70), (10, 120, 10), (120, 5, 70)])
-def test_eighty_card_day_fills_category_shortages(owner_count, realtor_count, expected_owners):
+@pytest.mark.parametrize("owner_count,realtor_count", [(120,120),(10,120),(120,5)])
+def test_one_hundred_card_day_fills_category_shortages(owner_count, realtor_count):
     stock = _apartments(owner_count, central=True, start_id=1) + _apartments(
         realtor_count, central=True, start_id=200, owner=False
     )
@@ -1381,7 +1381,7 @@ def test_normal_daily_pacing_is_preserved_without_a_manual_burst():
     assert next_publication_slot(now, 20, latest) == start + timedelta(minutes=PUBLICATION_SPACING_MINUTES * 20)
 
 
-def test_unknown_authors_share_fifteen_percent_cap_with_realtors():
+def test_unknown_authors_are_excluded_while_known_realtors_fill_shortage():
     owners=_apartments(80,central=True,start_id=510000)
     unknown=_apartments(80,central=True,start_id=520000)
     agents=_apartments(80,central=True,start_id=530000)

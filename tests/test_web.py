@@ -974,7 +974,7 @@ async def test_old_payment_redirect_opens_current_miniapp_tariff(
 
 
 @pytest.mark.asyncio
-async def test_retired_lifetime_checkout_cannot_create_new_invoices():
+async def test_retired_monthly_checkout_cannot_create_new_invoices():
     from app.config import Settings
     settings = Settings(_env_file=None, lifetime_finik_payment_url="https://qr.finik.kg/e0c9972e-0f05-4dc3-99fd-96ec1debea1f?type=t", finik_api_key="configured", finik_account_id="configured", finik_private_key_pem="configured")
     assert not web._uses_dynamic_finik(settings, MONTH_PLAN)

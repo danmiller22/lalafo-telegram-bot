@@ -28,7 +28,7 @@ async def test_telegram_inventory_does_not_enter_lalafo_only_feed(repositories, 
 
 
 @pytest.mark.asyncio
-async def test_telegram_collector_accepts_two_rooms_and_skips_published_and_three_room_cards(repositories, monkeypatch):
+async def test_telegram_collector_skips_published_and_unsupported_room_types(repositories, monkeypatch):
     apartments, _, sessions = repositories
     old = make_ad(lalafo_id=-100, source_url="https://t.me/bishkekarendakv/100")
     stored = await apartments.upsert_discovered(old)

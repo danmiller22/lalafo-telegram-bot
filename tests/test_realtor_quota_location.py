@@ -45,7 +45,7 @@ def test_public_cards_never_display_authorship(kind):
     assert not any(word in text.casefold() for word in ('собственник','риелтор','риэлтор','автор:','возможно'))
 
 @pytest.mark.parametrize('ordinary_count',[0,1,5,6,10,30,100])
-def test_thin_stock_preserves_twenty_percent_ceiling(ordinary_count):
+def test_thin_owner_stock_is_backfilled_to_fifty_with_realtors(ordinary_count):
     normal=_apartments(ordinary_count,central=True,start_id=10000)
     agents=_apartments(100,central=True,start_id=20000,owner=False)
     planned=plan_period(normal+agents,period_start=datetime(2026,11,13,5,tzinfo=timezone(timedelta(hours=6))),rng=random.Random(2))

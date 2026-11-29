@@ -144,7 +144,7 @@ def test_showcase_card_is_compact_and_has_two_buttons() -> None:
 
 
 @pytest.mark.asyncio
-async def test_start_opens_search_instead_of_launching_showcase() -> None:
+async def test_start_opens_catalogue_menu_without_personal_matching() -> None:
     message = SimpleNamespace(
         text="/start",
         from_user=SimpleNamespace(id=123),

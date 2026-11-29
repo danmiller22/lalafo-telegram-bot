@@ -67,7 +67,7 @@ async def test_archive_card_has_clear_status_and_no_contact_checkout():
 
 
 @pytest.mark.asyncio
-async def test_unavailable_one_room_is_published_as_archive_without_reactivation(repositories, service, monkeypatch):
+async def test_unavailable_one_room_is_skipped_without_reactivation(repositories, service, monkeypatch):
     from scripts import publish_inventory as worker
     apartments, _, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad(lalafo_id=730000, rooms="1"))
