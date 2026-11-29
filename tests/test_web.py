@@ -664,7 +664,7 @@ async def test_miniapp_page_is_public_but_session_requires_telegram_auth(
     assert accepted.status_code == 200
     payload = accepted.json()
     assert payload["status"] == "unpaid"
-    assert payload["price"] == 499
+    assert payload["price"] == 399
     assert payload["lifetime_available"] is False
     assert payload["monthly_available"] is False
     assert "terms_accepted" not in payload
