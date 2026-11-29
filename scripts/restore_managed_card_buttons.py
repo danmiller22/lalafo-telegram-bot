@@ -71,7 +71,7 @@ async def run():
                         DailyFeaturedPublication.telegram_chat_id,
                         DailyFeaturedPublication.telegram_message_id,
                     ).where(DailyFeaturedPublication.telegram_message_id.is_not(None),
-                            DailyFeaturedPublication.published_at >= recent_cutoff if recent_hours else True))).all())
+                            DailyFeaturedPublication.last_telegram_repeat_at >= recent_cutoff if recent_hours else True))).all())
             rows = {row for row in rows if row[0] is not None and row[1] is not None and row[2] is not None}
             for apartment_id, chat_id, message_id in sorted(rows, key=lambda row: row[2], reverse=True):
                 key = (chat_id, message_id)
