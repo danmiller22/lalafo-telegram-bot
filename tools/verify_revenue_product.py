@@ -16,6 +16,17 @@ async def main():
         print('BOT_USERNAME='+str(me.username))
         if me.username.lower() != 'arenda312bot':
             raise ValueError('UnexpectedProductionBot')
+        if os.environ.get('SHORT_DESCRIPTION_ONLY')=='true':
+            cleared={}
+            for language in ('','ru'):
+                current=await bot.get_my_short_description(language_code=language)
+                if current.short_description:
+                    await bot.set_my_short_description(short_description='',language_code=language)
+                confirmed=await bot.get_my_short_description(language_code=language)
+                cleared[language or 'default']=not bool(confirmed.short_description)
+            print('SHORT_DESCRIPTION_ACCEPTANCE='+json.dumps(cleared))
+            if not all(cleared.values()):raise SystemExit('Short description not cleared')
+            return
         if os.environ.get('APPLY_BOT_PROFILE')=='true':
             from app.bot.main import configure_bot_profile
             from types import SimpleNamespace

@@ -111,3 +111,16 @@ async def test_profile_worker_honors_the_server_retry_after(monkeypatch):
     with pytest.raises(asyncio.CancelledError):await web._configure_main_bot()
     assert sleep.await_args.args[0]==31
     assert web._bot_setup_state['retry_after_seconds']==31
+
+
+@pytest.mark.asyncio
+async def test_empty_about_clears_the_russian_override_too():
+    from app.branding import BOT_DESCRIPTION
+    bot=SimpleNamespace(get_me=AsyncMock(return_value=SimpleNamespace(username='arenda312bot',id=1)),
+        get_my_name=AsyncMock(return_value=SimpleNamespace(name='Rentify')),
+        get_my_description=AsyncMock(return_value=SimpleNamespace(description=BOT_DESCRIPTION)),
+        get_my_short_description=AsyncMock(side_effect=[SimpleNamespace(short_description=''),SimpleNamespace(short_description='Собираем и отбираем собственников')]),
+        get_my_commands=AsyncMock(return_value=[]),set_my_name=AsyncMock(),set_my_description=AsyncMock(),
+        set_my_short_description=AsyncMock(),delete_my_commands=AsyncMock())
+    await configure_bot_profile(SimpleNamespace(bot=bot))
+    bot.set_my_short_description.assert_awaited_once_with(short_description='',language_code='ru')

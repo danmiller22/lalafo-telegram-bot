@@ -2,6 +2,9 @@ name: Verify revenue product
 on:
   workflow_dispatch:
     inputs:
+      short_description_only:
+        type: boolean
+        default: false
       apply_profile:
         type: boolean
         default: false
@@ -14,6 +17,7 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       APPLY_BOT_PROFILE: ${{ inputs.apply_profile }}
+      SHORT_DESCRIPTION_ONLY: ${{ inputs.short_description_only }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
