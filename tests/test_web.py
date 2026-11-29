@@ -103,6 +103,7 @@ def configure(monkeypatch: pytest.MonkeyPatch) -> None:
     web._payment_review_worker_task = None
     web._shutting_down = False
     web._bot_setup_state.update(
+        webhook_ready=False,
         state="pending",
         last_configured_at=None,
         last_error=None,

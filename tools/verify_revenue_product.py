@@ -12,10 +12,22 @@ async def main():
         response=await client.get(BASE+'/health');response.raise_for_status();health=response.json()
         html=(await client.get(BASE+'/miniapp')).text
     async with Bot(os.environ['TELEGRAM_BOT_TOKEN']).context() as bot:
+        me=await bot.get_me()
+        print('BOT_USERNAME='+str(me.username))
+        if me.username.lower() != 'arenda312bot':
+            raise ValueError('UnexpectedProductionBot')
+        if os.environ.get('APPLY_BOT_PROFILE')=='true':
+            from app.bot.main import configure_bot_profile
+            from types import SimpleNamespace
+            from aiogram.exceptions import TelegramRetryAfter
+            try:
+                await configure_bot_profile(SimpleNamespace(bot=bot))
+            except TelegramRetryAfter as exc:
+                print('BOT_METADATA_RETRY_AFTER='+type(exc.method).__name__+':'+str(exc.retry_after))
         name=await bot.get_my_name()
         description=await bot.get_my_description()
         short=await bot.get_my_short_description()
-    result=dict(weekly_price=health['contact_tariff']['price'],weekly_days=health['contact_tariff']['days'],
+    result=dict(bot_username=me.username,public_name=name.name,weekly_price=health['contact_tariff']['price'],weekly_days=health['contact_tariff']['days'],
                 daily_target=health['publication_policy']['daily_target'],queue=health['apartment_scheduler']['queued_count'],
                 payment_ready=health.get('xpay_auto_payment')=='ready',name_verified=name.name=='Rentify',
                 description_verified=description.description==BOT_DESCRIPTION,short_description_verified=short.short_description==BOT_SHORT_DESCRIPTION,
