@@ -99,5 +99,5 @@ def format_public_apartment(
         apartment = escape(format_apartment(ad))
         url = escape(f"https://t.me/{username}?start=src_telegram", quote=True)
         mention = f'<a href="{url}">@{escape(username)}</a>'
-        return f"{apartment}\n\n⚠️ Никому не переводите задаток до заселения.\n\n🔎 Контакты квартир: {mention}"
-    return f"{format_apartment(ad)}\n\n⚠️ Никому не переводите задаток до заселения.\n\n🔎 Контакты квартир: @{username}"
+        return f"{apartment}\n\n⚠️ Никому не переводите задаток до заселения.\n\n🔎 Ищешь квартиру? Смотри варианты в {mention}"
+    return f"{format_apartment(ad)}\n\n⚠️ Никому не переводите задаток до заселения.\n\n🔎 Ищешь квартиру? Смотри варианты в @{username}"
