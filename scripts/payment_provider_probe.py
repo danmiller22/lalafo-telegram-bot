@@ -58,6 +58,12 @@ async def main():
                 if sum(errors.values())>=2:break
         result.update(provider_status_sample=dict(counts),provider_status_errors=dict(errors),
             verified_completed_in_sample=verified_completed,completed_missing_from_ledger=unrecorded)
+        async with sessions() as session:
+            from zoneinfo import ZoneInfo
+            day_start=now.astimezone(ZoneInfo('Asia/Bishkek')).replace(hour=0,minute=0,second=0,microsecond=0).astimezone(timezone.utc)
+            result['wanted_paid_today']=int(await session.scalar(select(func.count()).select_from(WantedPayment).where(WantedPayment.status=='paid',WantedPayment.paid_at>=day_start)) or 0)
+            latest_wanted=await session.scalar(select(func.max(WantedPayment.paid_at)))
+            result['latest_wanted_payment_at']=latest_wanted.isoformat() if latest_wanted else None
         token=os.environ.get('TELEGRAM_BOT_TOKEN','')
         if token:
             try:
@@ -67,7 +73,8 @@ async def main():
                 result['telegram_webhook']={'api_ok':bool(body.get('ok')),
                     'expected_url':info.get('url')=='https://statutory-mallissa-2danmiller-f1c1b08d.koyeb.app/telegram/webhook',
                     'pending_updates':info.get('pending_update_count'),'last_error_date':info.get('last_error_date'),
-                    'last_error_present':bool(info.get('last_error_message'))}
+                    'last_error_present':bool(info.get('last_error_message')),
+                    'last_error_kind':('webhook_http_503' if '503' in str(info.get('last_error_message','')) else 'other' if info.get('last_error_message') else None)}
             except Exception as exc:result['telegram_webhook']={'error':type(exc).__name__}
         return result
     finally:
