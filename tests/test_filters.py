@@ -461,7 +461,7 @@ def test_subletting_candidate_supply_is_halved_deterministically():
 
 def test_public_card_has_short_bot_promotion():
     text = format_public_apartment(make_ad(), bot_username="@arenda312bot")
-    assert text.endswith("🔎 Ищешь квартиру? Смотри варианты в @arenda312bot")
+    assert text.endswith("🔎 Ищешь квартиру? Подай заявку на поиск → https://t.me/arenda312bot?start=want")
 
 
 def test_public_card_can_link_wanted_form_directly():
@@ -472,8 +472,8 @@ def test_public_card_can_link_wanted_form_directly():
     )
 
     assert text.endswith(
-        '🔎 Ищешь квартиру? Смотри варианты в '
-        '<a href="https://t.me/arenda312bot?start=src_telegram">@arenda312bot</a>'
+        '🔎 Ищешь квартиру? '
+        '<a href="https://t.me/arenda312bot?start=want">Подай заявку на поиск</a>'
     )
 
 

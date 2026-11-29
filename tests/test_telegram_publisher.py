@@ -54,7 +54,7 @@ async def test_public_album_uses_fast_direct_telegram_urls() -> None:
     card_call = bot.send_message.await_args
     assert card_call.kwargs["parse_mode"] == "HTML"
     assert (
-        '<a href="https://t.me/testbot?start=src_telegram">@testbot</a>'
+        '<a href="https://t.me/testbot?start=want">Подай заявку на поиск</a>'
         in card_call.kwargs["text"]
     )
     keyboard = bot.send_message.await_args.kwargs["reply_markup"]

@@ -95,9 +95,15 @@ def format_public_apartment(
             text = escape(text)
         return text.rstrip()
     username = bot_username.lstrip("@")
+    url = f"https://t.me/{username}?start=want"
+    action = "Подай заявку на поиск"
+    apartment = format_apartment(ad)
     if wanted_deep_link:
-        apartment = escape(format_apartment(ad))
-        url = escape(f"https://t.me/{username}?start=src_telegram", quote=True)
-        mention = f'<a href="{url}">@{escape(username)}</a>'
-        return f"{apartment}\n\n⚠️ Никому не переводите задаток до заселения.\n\n🔎 Ищешь квартиру? Смотри варианты в {mention}"
-    return f"{format_apartment(ad)}\n\n⚠️ Никому не переводите задаток до заселения.\n\n🔎 Ищешь квартиру? Смотри варианты в @{username}"
+        apartment = escape(apartment)
+        action = f'<a href="{escape(url, quote=True)}">{action}</a>'
+    else:
+        action = f"{action} → {url}"
+    return (
+        f"{apartment}\n\n⚠️ Никому не переводите задаток до заселения."
+        f"\n\n🔎 Ищешь квартиру? {action}"
+    )
