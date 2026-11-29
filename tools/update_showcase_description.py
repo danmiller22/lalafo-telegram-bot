@@ -4,6 +4,7 @@ import json
 import os
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramRetryAfter
 from app.payment_plans import WEEK_PRICE
 
 CHAT_ID = -1004389602150
@@ -36,6 +37,9 @@ async def main():
 if __name__ == '__main__':
     try:
         asyncio.run(main())
+    except TelegramRetryAfter as exc:
+        print('DESCRIPTION_RETRY_AFTER_SECONDS='+str(exc.retry_after))
+        raise SystemExit('TelegramRetryAfter')
     except Exception as exc:
         # Do not expose HTTP URLs containing credentials on a transport failure.
         raise SystemExit(type(exc).__name__)

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from aiogram import Bot
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.methods import AnswerCallbackQuery
 from aiogram.types import Update
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request, Response, status
@@ -84,6 +84,7 @@ _bot_setup_state: dict[str, Any] = {
     "state": "pending",
     "last_configured_at": None,
     "last_error": None,
+    "webhook_ready": False,
 }
 _lalafo_bot_setup_state: dict[str, Any] = {
     "state": "pending",
@@ -221,12 +222,14 @@ async def _configure_main_bot_once() -> None:
     if runtime is None:
         return
     async with asyncio.timeout(30.0):
-        await runtime.bot.set_webhook(
-            settings.require_telegram_webhook_url(),
-            secret_token=settings.require_telegram_webhook_secret(),
-            allowed_updates=runtime.dispatcher.resolve_used_update_types(),
-            drop_pending_updates=False,
-        )
+        if not _bot_setup_state.get("webhook_ready"):
+            await runtime.bot.set_webhook(
+                settings.require_telegram_webhook_url(),
+                secret_token=settings.require_telegram_webhook_secret(),
+                allowed_updates=runtime.dispatcher.resolve_used_update_types(),
+                drop_pending_updates=False,
+            )
+            _bot_setup_state["webhook_ready"] = True
         await configure_bot_profile(runtime)
 
 
@@ -242,12 +245,15 @@ async def _configure_main_bot() -> None:
                 state="ready",
                 last_configured_at=_now(),
                 last_error=None,
+                retry_after_seconds=None,
+                next_retry_at=None,
             )
             logger.info("Telegram webhook and commands are ready")
             backoff = 2.0
             # Re-assert the webhook periodically in case an external tool or an
             # old deployment overwrites it. This call is idempotent.
             await asyncio.sleep(6 * 60 * 60)
+            _bot_setup_state["webhook_ready"] = False
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -255,8 +261,11 @@ async def _configure_main_bot() -> None:
                 state="recovering",
                 last_error=type(exc).__name__,
             )
-            logger.exception("Telegram background setup failed; retrying")
-            await asyncio.sleep(backoff)
+            delay = max(backoff, float(exc.retry_after) + 1) if isinstance(exc, TelegramRetryAfter) else backoff
+            _bot_setup_state["retry_after_seconds"] = delay
+            _bot_setup_state["next_retry_at"] = (datetime.now(UTC)+timedelta(seconds=delay)).isoformat()
+            logger.warning("Telegram setup delayed: %s; next attempt in %s seconds", type(exc).__name__,delay)
+            await asyncio.sleep(delay)
             backoff = min(backoff * 2, 60.0)
 
 
