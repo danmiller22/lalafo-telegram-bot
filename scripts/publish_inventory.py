@@ -10,7 +10,7 @@ from aiogram import Bot
 from app.config import get_settings
 from app.database import create_engine_and_session, init_db
 from app.inventory import InventoryRepository, REPOST_AFTER_HOURS, as_utc, publication_day_start
-from app.promotions import REQUESTED_WINDOW_PREFIX, requested_send_allowed
+from app.promotions import REQUESTED_WINDOW_PREFIX, REQUESTED_CARD_GAP, requested_send_allowed
 from app.lalafo.client import LalafoClient, LalafoError, LalafoNotFound
 from app.lalafo.parser import LalafoParseError, is_allowed, parse_detail_data
 from app.payments.repository import ApartmentRepository
@@ -229,7 +229,9 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
         return await _skip(inventory, item.id, reason)
     if await apartments.is_duplicate(
         ad,
-        repost_before=(datetime.now(timezone.utc) - timedelta(hours=REPOST_AFTER_HOURS)),
+        repost_before=(datetime.now(timezone.utc) - (
+            REQUESTED_CARD_GAP
+            if is_requested else timedelta(hours=REPOST_AFTER_HOURS))),
     ):
         return await _skip(inventory, item.id, "duplicate")
 

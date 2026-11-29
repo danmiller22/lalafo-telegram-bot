@@ -11,41 +11,16 @@ def main_menu_keyboard(
     support_url: str, *, include_admin: bool = False
 ) -> InlineKeyboardMarkup:
     rows = [
-            [
-                InlineKeyboardButton(
-                    text="🏠 Моя подборка",
-                    callback_data="matching:mine",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="⚙️ Настроить подбор",
-                    callback_data="matching:start",
-                ),
-                InlineKeyboardButton(
-                    text="🔔 Уведомления",
-                    callback_data="matching:toggle",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🔎 Подать заявку на поиск квартиры",
-                    callback_data="wanted:new",
-                )
-            ],
-            [InlineKeyboardButton(text="📋 Мои заявки", callback_data="menu:mywanted")],
-            [
-                InlineKeyboardButton(
-                    text="🔒 Политика конфиденциальности",
-                    callback_data="menu:privacy",
-                )
-            ],
-            [
-                InlineKeyboardButton(text="🛟 Техподдержка", callback_data="menu:support"),
-                InlineKeyboardButton(text="✅ Проверить бота", callback_data="menu:status"),
-            ],
-        ]
+        [InlineKeyboardButton(text="🏠 Смотреть квартиры", url="https://t.me/rentifykg")],
+        [InlineKeyboardButton(text="❤️ Избранное", callback_data="menu:favorites")],
+        [InlineKeyboardButton(text="💳 Доступ и тарифы", callback_data="menu:about")],
+        [InlineKeyboardButton(text="🔎 Разместить «Ищу квартиру»", callback_data="wanted:new")],
+        [InlineKeyboardButton(text="📋 Мои заявки", callback_data="menu:mywanted")],
+        [InlineKeyboardButton(text="🛟 Техподдержка", callback_data="menu:support")],
+        [InlineKeyboardButton(text="🔒 Политика конфиденциальности", callback_data="menu:privacy")],
+    ]
     if include_admin:
+        rows.insert(0, [InlineKeyboardButton(text="📊 Продажи и источники", callback_data="admin:stats")])
         rows.insert(
             0,
             [InlineKeyboardButton(text="➕ Добавить карточку", callback_data="manual:add")],

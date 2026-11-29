@@ -27,16 +27,16 @@ async def test_bot_weekly_uses_request_bound_finik_despite_shared_qr(repositorie
     monkeypatch.setattr(web, "_finik_checkout_url", checkout)
     await plan_handler(callback, service, signer, settings, object())
     checkout.assert_awaited_once()
-    assert checkout.await_args.kwargs["plan"] == "week"
+    assert checkout.await_args.kwargs["plan"] == "weekly_7d"
     row = await payments.get_access(123, apartment.id)
-    assert row.plan == "week" and row.status == "awaiting_receipt"
+    assert row.plan == "weekly_7d" and row.status == "awaiting_receipt"
     markup = callback.message.edit_text.await_args.kwargs["reply_markup"]
     assert markup.inline_keyboard[0][0].url == "https://qr.finik.kg/customer-bound"
     assert "499" in markup.inline_keyboard[0][0].text
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("plan", ["lifetime", "month"])
+@pytest.mark.parametrize("plan", ["week", "month", "personal"])
 async def test_prepare_rejects_retired_plans_before_invoice_or_database_write(monkeypatch, plan):
     service = SimpleNamespace(contact_status=AsyncMock())
     payments = SimpleNamespace(submit=AsyncMock())

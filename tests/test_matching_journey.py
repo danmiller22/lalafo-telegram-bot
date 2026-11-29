@@ -155,7 +155,7 @@ async def test_group_search_link_opens_form_directly(repositories):
         matching=matching,
     )
     assert await state.get_state() is None
-    assert "999 сом" in message.answer.await_args.args[0]
+    assert "Персональный подбор доступен клиентам, которые уже оплатили" in message.answer.await_args.args[0]
     await storage.close()
 
 @pytest.mark.asyncio

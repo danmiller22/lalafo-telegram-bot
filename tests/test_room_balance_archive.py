@@ -35,7 +35,7 @@ async def test_stock_loading_reserves_space_for_each_room_type(repositories, mon
     monkeypatch.setattr(inventory, "MAX_FRESH_STOCK_LOAD", 6)
     async with sessions() as session:
         rows = await _balanced_stock(session, select(Apartment).order_by(Apartment.id))
-    assert Counter(row.rooms for row in rows) == {"studio":1, "1":2, "2":3}
+    assert Counter(row.rooms for row in rows) == {"studio":2, "1":2}
 
 
 @pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_archive_card_has_clear_status_and_no_contact_checkout():
 
 
 @pytest.mark.asyncio
-async def test_unavailable_one_room_is_published_as_archive_without_reactivation(repositories, service, monkeypatch):
+async def test_unavailable_one_room_is_skipped_without_reactivation(repositories, service, monkeypatch):
     from scripts import publish_inventory as worker
     apartments, _, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad(lalafo_id=730000, rooms="1"))
@@ -82,9 +82,10 @@ async def test_unavailable_one_room_is_published_as_archive_without_reactivation
     detail = AsyncMock(side_effect=AssertionError("Archive must not claim fresh source verification"))
     monkeypatch.setattr(worker.LalafoClient, "detail", detail)
     result = await worker._publish_item(Settings(telegram_bot_token="123456:test", callback_secret="archive-test-secret"), sessions, queue, apartments, item)
-    assert result == 0 and sender.publish.await_args.kwargs["archived"] is True
+    assert result is None
+    sender.publish.assert_not_awaited()
     stored = await apartments.get(apartment.id)
-    assert stored.publication_status == "published" and not stored.active
+    assert stored.publication_status != "published" and not stored.active
     assert stored.availability_status == "unavailable"
     assert (await service.contact_status(123, apartment.id)).status == "unavailable"
     detail.assert_not_awaited()
@@ -109,4 +110,4 @@ async def test_stock_loading_prioritizes_one_room_when_all_types_available(repos
     monkeypatch.setattr(inventory, "MAX_FRESH_STOCK_LOAD", 8)
     async with sessions() as session:
         rows = await _balanced_stock(session, select(Apartment).order_by(Apartment.id))
-    assert Counter(row.rooms for row in rows) == {"1": 4, "studio": 2, "2": 2}
+    assert Counter(row.rooms for row in rows) == {"1": 6, "studio": 2}

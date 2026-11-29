@@ -101,30 +101,41 @@ async def stats_handler(
     wanted_ads: WantedAdRepository,
     matching: MatchingRepository,
 ) -> None:
-    if not _is_admin(message.from_user.id, settings):
+    if not _is_admin(message.from_user.id, settings) or getattr(message.chat,"type",None) != "private":
         return
-    wanted_counts = await wanted_ads.counts()
-    funnel = await matching.stats(days=7)
-    await message.answer(
-        "\n".join(
-            [
-                f"Опубликовано квартир: {await apartments.published_count()}",
-                f"Wanted ads pending: {wanted_counts.get('pending', 0)}",
-                f"Wanted ads published: {wanted_counts.get('published', 0)}",
-                "",
-                "Подбор за 7 дней:",
-                f"Переходы: {funnel.get('start', 0)}",
-                f"Из Lalafo: {funnel.get('lalafo:start', 0)}",
-                f"Горячие карточки: {funnel.get('hot_cards_shown', 0)}",
-                f"Сохранённые фильтры: {funnel.get('filter_saved', 0)}",
-                f"Открытия карточек: {funnel.get('card_opened', 0)}",
-                f"Открытия оплаты: {funnel.get('payment_opened', 0)}",
-                f"Выдачи доступа: {funnel.get('access_granted', 0)}",
-                f"Активные профили: {funnel.get('profiles', 0)}",
-                f"Автоуведомления: {funnel.get('notifications', 0)}",
-            ]
-        )
-    )
+    await message.answer(await revenue_stats_text(apartments.sessions))
+
+
+async def revenue_stats_text(sessions):
+    from app.analytics import cohort_report
+    from app.models import PaymentHistory
+    from sqlalchemy import select,func
+    from datetime import datetime,timedelta,timezone
+    async with sessions() as session:
+        count,gross = (await session.execute(select(func.count(PaymentHistory.id),func.coalesce(func.sum(PaymentHistory.amount),0))
+            .where(PaymentHistory.paid_at>=datetime.now(timezone.utc)-timedelta(days=7)))).one()
+    report=await cohort_report(sessions)
+    lines=["📊 Rentify · последние 7 дней",f"Покупок доступа к контактам: {count}",f"Выручка до комиссий и возвратов: {gross} сом", "",
+           "Новые пользователи по первому источнику (учёт v2):"]
+    for source,stats in sorted(report['sources'].items(),key=lambda item:item[1]['new_users'],reverse=True)[:10]:
+        lines.extend([f"{source}: новых {stats['new_users']}, просмотр тарифа {stats['tariff_viewed']}, открыли оплату {stats['checkout_opened']}",
+                      f"  Покупателей {stats['buyers']}, выручка {stats['gross_som']} сом, контакт получен {stats['contact_delivered']}"])
+    if not report['sources']:lines.append("Новая когортная статистика пока накапливается.")
+    lines.extend(["", "Ссылка для Lalafo: https://t.me/arenda312bot?start=src_lalafo",
+                  "Старые покупки сохранены. Расходы и возвраты здесь не вычтены."])
+    return "\n".join(lines)
+
+
+@router.callback_query(F.data == "admin:stats")
+async def revenue_stats_callback(callback: CallbackQuery,settings:Settings,apartments:ApartmentRepository):
+    if not _is_admin(callback.from_user.id,settings):
+        await callback.answer("Недостаточно прав.",show_alert=True)
+        return
+    if callback.message is None or getattr(getattr(callback.message,"chat",None),"type",None) != "private":
+        await callback.answer("Статистика доступна в личном чате с ботом.",show_alert=True)
+        return
+    await callback.answer()
+    await callback.message.answer(await revenue_stats_text(apartments.sessions))
 
 
 @router.callback_query(F.data.startswith("payment:"))

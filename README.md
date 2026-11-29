@@ -318,3 +318,5 @@ When reserve is below 20, the hosted source returns after two minutes and
 advances a persisted page cursor through up to 30 pages per configured route.
 The ordinary clock is independent of special original repeats, and catch-up
 never reduces the minimum publication gap below ten minutes.
+
+Актуальный недельный тариф, аналитика первого источника и журнал доставки: [операционная памятка Rentify](docs/revenue-operations.md).

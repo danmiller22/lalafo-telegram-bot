@@ -10,7 +10,7 @@ from app.bot.handlers import paid_handler
 from app.bot.callbacks import PAID_PREFIX
 from app.config import Settings
 from app.models import PaymentHistory, PaymentRequest
-from app.payment_plans import WEEK_PLAN
+from app.payment_plans import WEEK_PLAN, WEEKLY_PLAN
 from app.payments.worker import process_checkout_recoveries, process_payment_reviews
 from app.payments.review import notify_verified_payment_admin
 from app.security import TokenSigner
@@ -220,7 +220,7 @@ async def test_unavailable_checkout_does_not_suppress_valid_sibling_reminder(rep
     second = await apartments.upsert_discovered(make_ad(lalafo_id=15152))
     for apartment in (first, second):
         await service.begin_payment(user_id=515, apartment_id=apartment.id,
-                                    username=None, first_name='Buyer', plan=WEEK_PLAN)
+                                    username=None, first_name='Buyer', plan=WEEKLY_PLAN)
     async with sessions.begin() as session:
         await session.execute(update(PaymentRequest).where(PaymentRequest.telegram_user_id==515)
             .values(created_at=datetime.now(timezone.utc)-timedelta(minutes=20)))
@@ -281,7 +281,7 @@ async def test_abandoned_checkout_gets_one_recovery_message_per_customer(
             apartment_id=apartment.id,
             username="buyer",
             first_name="Buyer",
-            plan=WEEK_PLAN,
+            plan=WEEKLY_PLAN,
         )
     overdue = datetime.now(timezone.utc) - timedelta(minutes=20)
     async with sessions.begin() as session:
@@ -310,7 +310,7 @@ async def test_abandoned_checkout_gets_one_recovery_message_per_customer(
     bot.send_message.assert_awaited_once()
     assert bot.send_message.await_args.args[0] == 313
     assert "499 сом" in bot.send_message.await_args.args[1]
-    assert "Бессрочный доступ ко всем номерам — 499 сом." in (
+    assert "Доступ ко всем номерам — 499 сом доступ на 7 дней." in (
         bot.send_message.await_args.args[1]
     )
     markup = bot.send_message.await_args.kwargs["reply_markup"]

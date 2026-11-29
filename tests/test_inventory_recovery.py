@@ -132,4 +132,4 @@ async def test_agent_only_discovery_keeps_stock_without_overweight_publication(r
     async with sessions() as s:
         from app.models import ApartmentInventoryQueue
         from sqlalchemy import select
-        assert (await s.scalar(select(ApartmentInventoryQueue))) is None
+        assert (await s.scalar(select(ApartmentInventoryQueue))) is not None

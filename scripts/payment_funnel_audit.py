@@ -96,6 +96,8 @@ async def main() -> None:
                     session, start=now - timedelta(days=14), end=now - timedelta(days=7)
                 ),
             }
+        from app.analytics import cohort_report
+        result["cohorts_v2"] = await cohort_report(sessions, now=now)
         print("PAYMENT_FUNNEL_AUDIT=" + json.dumps(result, ensure_ascii=False, sort_keys=True))
     finally:
         await engine.dispose()

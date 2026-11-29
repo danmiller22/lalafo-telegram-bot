@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
@@ -1450,6 +1451,8 @@ class PaymentRepository:
             await self._close_sibling_requests(
                 session, current, now=now, approved_by=None
             )
+            from app.analytics import record_payment
+            await record_payment(session, current, amount=expected, dedupe_key='provider:'+sha256(payment_id.encode()).hexdigest())
             return "approved", current
 
     async def pending(self, limit: int = 20) -> list[PaymentRequest]:

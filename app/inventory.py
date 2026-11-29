@@ -432,7 +432,7 @@ def mix_sellers(items: list[Apartment]) -> list[Apartment]:
 
 async def _balanced_stock(session: AsyncSession, statement) -> list[Apartment]:
     """Keep a busy room type from crowding the other types out of the stock."""
-    base = statement.where(_allowed_seller_filter())
+    base = statement.where(_allowed_seller_filter(), Apartment.rooms.in_(ALLOWED_ROOMS))
     rows = []
     shares = {"studio": MAX_FRESH_STOCK_LOAD // 3}
     shares["1"] = MAX_FRESH_STOCK_LOAD - shares["studio"]

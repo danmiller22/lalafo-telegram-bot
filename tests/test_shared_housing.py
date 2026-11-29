@@ -92,7 +92,7 @@ async def test_legacy_shared_queue_is_disabled_even_after_whole_card(repositorie
     assert row is None
     async with sessions() as session:
         queued = await session.scalar(select(ApartmentInventoryQueue).where(ApartmentInventoryQueue.apartment_id == second.id))
-        assert queued.status == "skipped" and queued.last_error == "shared_disabled"
+        assert queued.status == "skipped" and queued.last_error == "excluded_author_policy"
 
 
 

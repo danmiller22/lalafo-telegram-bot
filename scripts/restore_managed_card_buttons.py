@@ -48,6 +48,8 @@ async def run():
             async with sessions() as session:
                 ids = list(await managed_bindings(session))
                 all_cards = os.environ.get('ALL_PUBLIC_CARDS') == 'true'
+                recent_hours = int(os.environ.get('RECENT_HOURS', '0'))
+                recent_cutoff = datetime.now(timezone.utc) - timedelta(hours=recent_hours)
                 apartments = {
                     apartment.id: apartment
                     for apartment in (await session.scalars(select(Apartment))).all()
@@ -58,16 +60,18 @@ async def run():
                     RequestedCardPublication.telegram_chat_id,
                     RequestedCardPublication.telegram_message_id,
                 ).where(True if all_cards else RequestedCardPublication.apartment_id.in_(ids),
-                        True if all_cards else RequestedCardPublication.published_at >= cutoff))).all())
+                        RequestedCardPublication.published_at >= recent_cutoff if recent_hours else True if all_cards else RequestedCardPublication.published_at >= cutoff))).all())
                 rows.update((await session.execute(select(
                     Apartment.id, Apartment.telegram_chat_id, Apartment.telegram_message_id,
-                ).where(True if all_cards else Apartment.id.in_(ids)))).all())
+                ).where(True if all_cards else Apartment.id.in_(ids),
+                         Apartment.published_at >= recent_cutoff if recent_hours else True))).all())
                 if all_cards:
                     rows.update((await session.execute(select(
                         DailyFeaturedPublication.source_apartment_id,
                         DailyFeaturedPublication.telegram_chat_id,
                         DailyFeaturedPublication.telegram_message_id,
-                    ).where(DailyFeaturedPublication.telegram_message_id.is_not(None)))).all())
+                    ).where(DailyFeaturedPublication.telegram_message_id.is_not(None),
+                            DailyFeaturedPublication.last_telegram_repeat_at >= recent_cutoff if recent_hours else True))).all())
             rows = {row for row in rows if row[0] is not None and row[1] is not None and row[2] is not None}
             for apartment_id, chat_id, message_id in sorted(rows, key=lambda row: row[2], reverse=True):
                 key = (chat_id, message_id)

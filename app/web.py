@@ -10,7 +10,7 @@ import sys
 import shutil
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -134,6 +134,10 @@ class MiniAppRequest(BaseModel):
     start_param: str
     plan: str | None = None
     track_open: bool = True
+
+
+class MiniAppEvent(MiniAppRequest):
+    event: Literal["tariff_selected", "share_clicked", "checkout_error"]
 
 
 class LalafoRelayRequest(BaseModel):
@@ -1414,7 +1418,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["primary_feed", "profile_originals", "district_medians"])
+                RentalFeedState.key.in_(["primary_feed", "profile_originals", "district_medians", "business_monitor"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(
@@ -1549,7 +1553,8 @@ def _miniapp_context(payload: MiniAppRequest):
             detail="Не удалось подтвердить пользователя Telegram.",
         )
     signer = TokenSigner(settings.require_callback_secret())
-    start_param = payload.start_param
+    from app.analytics import unwrap_campaign
+    start_param, _ = unwrap_campaign(payload.start_param)
     if start_param.startswith("personal_"):
         start_param = start_param[len("personal_"):]
     apartment_id = signer.verify_start_id("miniapp-apartment", start_param)
@@ -1668,14 +1673,41 @@ async def miniapp_session(payload: MiniAppRequest, background_tasks: BackgroundT
     response["automatic_payment"] = bool(
         getattr(settings, "xpay_auto_enabled", False)
     )
-    response["lifetime_available"] = False
+    response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
     response["monthly_available"] = False
     bot_url = f"https://t.me/{settings.telegram_bot_username.lstrip('@')}"
     response["privacy_url"] = f"{bot_url}?start=privacy"
     response["personal_setup_url"] = f"{bot_url}?start=personal"
+    from app.analytics import tracked_link, unwrap_campaign
+    if getattr(settings, "callback_secret", None):
+        response["share_url"] = tracked_link(TokenSigner(settings.callback_secret), apartment_id,
+                                            source="share", bot_username=settings.telegram_bot_username)
     if payload.track_open:
         background_tasks.add_task(_record_miniapp_open, runtime, user.id, apartment_id)
+        from app.analytics import record_event
+        matching = runtime.workflow_data.get("matching")
+        sessions = getattr(matching, "sessions", None)
+        background_tasks.add_task(record_event, sessions, user.id, "card_opened",
+                                  source=unwrap_campaign(payload.start_param)[1], apartment_id=apartment_id)
+        if result.status not in {"approved", "unavailable"}:
+            background_tasks.add_task(record_event, sessions, user.id, "tariff_viewed", apartment_id=apartment_id)
+    if result.status == "approved":
+        from app.analytics import record_event
+        matching = runtime.workflow_data.get("matching")
+        background_tasks.add_task(record_event, getattr(matching, "sessions", None), user.id, "contact_viewed",
+                                  apartment_id=apartment_id, dedupe_key=f"viewed:{user.id}:{apartment_id}")
     return response
+
+
+@app.post("/miniapp/api/event", include_in_schema=False)
+async def miniapp_event(payload: MiniAppEvent):
+    _, runtime, user, apartment_id = _miniapp_context(payload)
+    from app.analytics import record_event, unwrap_campaign
+    matching = runtime.workflow_data.get("matching")
+    await record_event(getattr(matching, "sessions", None), user.id, payload.event,
+                       source=unwrap_campaign(payload.start_param)[1], apartment_id=apartment_id,
+                       plan=payload.plan if payload.plan in OFFERED_CONTACT_PLANS else None)
+    return {"ok": True}
 
 
 async def _record_miniapp_open(runtime: Any, user_id: int, apartment_id: int) -> None:
@@ -1721,7 +1753,7 @@ async def miniapp_consent(payload: MiniAppRequest) -> dict[str, Any]:
     await runtime.workflow_data["terms_consents"].accept(user.id)
     result = await _miniapp_contact_status(runtime, user.id, apartment_id, payload.plan)
     response = _miniapp_result_payload(result)
-    response["lifetime_available"] = False
+    response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
     response["monthly_available"] = False
     response["terms_accepted"] = True
     response["terms_text"] = TERMS_TEXT
@@ -1848,6 +1880,10 @@ async def miniapp_start_payment(
             )
         except Exception as exc:
             logger.exception("Could not create XPAY checkout")
+            from app.analytics import record_event
+            matching = runtime.workflow_data.get("matching")
+            await record_event(getattr(matching, "sessions", None), user.id, "checkout_error",
+                               apartment_id=apartment_id, plan=plan, reason=type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Не удалось открыть оплату. Попробуйте ещё раз через минуту.",
@@ -1856,10 +1892,15 @@ async def miniapp_start_payment(
     if payment_request is not None:
         response["status"] = payment_request.status
         response["plan"] = getattr(payment_request, "plan", plan)
+    from app.analytics import record_event
+    matching = runtime.workflow_data.get("matching")
+    background_tasks.add_task(record_event, getattr(matching, "sessions", None), user.id, "checkout_opened",
+                              apartment_id=apartment_id, request_id=getattr(payment_request, "id", None),
+                              plan=plan, amount=plan_price(plan))
     response["payment_url"] = payment_url
     response["price"] = plan_price(response.get("plan") or plan)
     response["automatic_payment"] = _uses_dynamic_finik(settings, plan)
-    response["lifetime_available"] = False
+    response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
     response["monthly_available"] = False
     background_tasks.add_task(
         _record_payment_funnel_safely,
@@ -1909,12 +1950,21 @@ async def miniapp_issue_access(
 async def _deliver_verified_finik_access(
     runtime: Any, settings: Any, request_id: int
 ) -> None:
-    """Send the paid contact once after the transaction has been committed."""
+    """Deliver from a persistent receipt, preserving uncertain sends across restarts."""
+    sessions = getattr(runtime.workflow_data["payments"], "sessions", None)
+    if sessions is not None:
+        from app.access_delivery import claim
+        if not await claim(sessions, request_id):
+            return
+    delivered = False
     try:
         payment_request = await runtime.workflow_data["payments"].get_request(
             request_id
         )
         if payment_request is None or payment_request.status != "approved":
+            if sessions is not None:
+                from app.access_delivery import finish
+                await finish(sessions, request_id, "closed", "NoApprovedAccess")
             return
         try:
             from app.payments.review import notify_verified_payment_admin
@@ -1958,6 +2008,14 @@ async def _deliver_verified_finik_access(
                 support_url=settings.support_bot_url,
                 max_photos=settings.max_photos_per_apartment,
             )
+        delivered = True
+        if sessions is not None:
+            from app.access_delivery import finish
+            from app.analytics import record_event
+            await finish(sessions, request_id, "delivered")
+            await record_event(sessions, payment_request.telegram_user_id, "contact_delivered",
+                               request_id=request_id, apartment_id=payment_request.apartment_id,
+                               dedupe_key=f"delivery:{request_id}")
         matching = runtime.workflow_data.get("matching")
         if matching is not None:
             profile = await matching.profile(payment_request.telegram_user_id)
@@ -1967,7 +2025,11 @@ async def _deliver_verified_finik_access(
                 source=profile.source if profile is not None else "telegram",
                 apartment_id=payment_request.apartment_id,
             )
-    except Exception:
+    except Exception as exc:
+        if sessions is not None and not delivered:
+            from app.access_delivery import finish
+            await finish(sessions, request_id, "blocked" if isinstance(exc, TelegramForbiddenError) else "uncertain",
+                         type(exc).__name__)
         # The database grant is authoritative. Telegram delivery can fail when
         # the customer has blocked the bot; the Mini App will still show access.
         logger.exception(

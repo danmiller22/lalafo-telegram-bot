@@ -295,6 +295,8 @@ async def reconcile(sessions, settings, token):
                 outcome = 'approved'
             else:
                 outcome = 'already_paid'
+            from app.analytics import record_payment
+            await record_payment(session, request, amount=expected, dedupe_key=f'xpay:{attempt.id}:paid')
             attempt.status, attempt.payment_url = 'paid', None
             return outcome, attempt.request_id, None
         wanted = await session.get(WantedAd, attempt.wanted_ad_id, with_for_update=True)

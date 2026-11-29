@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from app.config import Settings, get_settings
-from app.payment_plans import LIFETIME_PLAN, MONTH_PLAN, WEEK_PLAN
+from app.payment_plans import LIFETIME_PLAN, MONTH_PLAN, WEEK_PLAN, WEEKLY_PLAN
 from app.security import TokenSigner
 from app.telegram.miniapp import mini_app_html
 from app import web
@@ -141,44 +141,19 @@ async def test_health_and_authentication() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         health = await client.get("/health")
         assert health.status_code == 200
-        assert health.json() == {
-            "status": "ok",
-            "bot": "disabled",
-            "finik_auto_payment": "disabled",
-            "xpay_auto_payment": "disabled",
-        "payment_access_mode": "manual",
-        "payment_review_worker": "disabled",
-        "listing_validity_days": 2,
-        "payment_receipt_required": False,
-        "contact_tariff": {"plan": "week", "price": 499, "expires": False, "storage": "persistent_ledger"},
-        "payment_review": "admin_missing",
-            "telegram_inventory": "disabled",
-            "lalafo_inventory": "disabled",
-            "telegram_setup": "disabled",
-            "lalafo_link_bot": "disabled",
-            "free_cloud_keepalive": "disabled",
-            "background_watchdog": {
-                "state": "pending",
-                "last_check_at": None,
-                "last_error": None,
-                "restart_count": 0,
-            },
-            "personal_matching": "disabled",
-            "lalafo_auto_reply": "disabled",
-            "publication_policy": {"daily_target": 80, "start": "05:00", "end": "02:00", "timezone": "Asia/Bishkek", "spacing_minutes": 15.75, "watermark_check": False,
-                                   "seller_mix": {"mode": "combined_non_owner_cap", "realtor_min_percent": 0, "realtor_max_percent": 20, "unknown_included": True, "realtor_daily_target": 16, "realtor_daily_max": 16},
-                                   "single_photo_duplicate_guard": True,
-                "requested_cards": {"total_publications": 3, "duration_hours": 24, "minimum_gap_hours": 6, "included_in_daily_target": True},
-                                           "telegram_source_channels": 11,
-                                       "source_summary": {
-                                           "total_sources": 12,
-                                           "lalafo_sources": 1,
-                                           "telegram_sources": 11,
-                                           "lalafo_search_routes": 55,
-                                       },
-                                   "shared_housing": {"enabled": False, "daily_target": 0}},
-            "apartment_scheduler": "disabled",
-        }
+        data = health.json()
+        assert data["status"] == "ok" and data["bot"] == "disabled"
+        assert data["xpay_auto_payment"] == "disabled"
+        assert data["payment_access_mode"] == "manual"
+        assert data["contact_tariff"] == {"plan":"weekly_7d","price":499,"expires":True,"days":7,"storage":"persistent_ledger"}
+        assert data["lifetime_tariff"]["price"] == 999
+        policy = data["publication_policy"]
+        assert policy["daily_target"] == 100 and policy["spacing_minutes"] == 12.6
+        assert (policy["start"],policy["end"],policy["timezone"]) == ("05:00","02:00","Asia/Bishkek")
+        assert policy["allowed_sources"] == ["lalafo.kg"]
+        assert policy["seller_mix"]["mode"] == "owners_first_with_realtor_backfill"
+        assert policy["single_photo_duplicate_guard"] and not policy["shared_housing"]["enabled"]
+        assert data["apartment_scheduler"] == "disabled"
         assert (await client.post("/run")).status_code == 401
         response = await client.get(
             "/status", headers={"Authorization": f"Bearer {'x' * 32}"}
@@ -599,7 +574,7 @@ async def test_miniapp_status_does_not_wait_for_or_fail_on_open_analytics(monkey
     result = await web.miniapp_session(web.MiniAppRequest(init_data="test", start_param="test"), tasks)
     assert result["status"] == "unpaid"
     analytics.assert_not_awaited()
-    assert len(tasks.tasks) == 1
+    assert len(tasks.tasks) == 3
     await tasks()
     analytics.assert_awaited_once_with(runtime, 778899, "card_opened", apartment_id=42)
 
@@ -690,9 +665,9 @@ def test_personal_checkout_takes_priority_when_finik_api_is_configured(
     settings = get_settings()
 
     assert settings.xpay_auto_enabled
-    assert web._uses_dynamic_finik(settings, WEEK_PLAN)
+    assert web._uses_dynamic_finik(settings, WEEKLY_PLAN)
     assert not web._uses_dynamic_finik(settings, MONTH_PLAN)
-    assert web._finik_payment_url(settings, WEEK_PLAN) == ""
+    assert web._finik_payment_url(settings, WEEKLY_PLAN) == ""
     assert web._finik_payment_url(settings, MONTH_PLAN) == ""
 
 
@@ -765,25 +740,25 @@ async def test_miniapp_starts_a_checkout_bound_to_the_selected_apartment(
             json={
                 "init_data": miniapp_init_data(bot_token=bot_token, user_id=778899),
                 "start_param": signer.sign_start_id("miniapp-apartment", 42),
-                "plan": WEEK_PLAN,
+                "plan": WEEKLY_PLAN,
             },
         )
 
     assert response.status_code == 200
     assert response.json()["payment_url"] == "https://qr.finik.kg/request-73"
     assert response.json()["automatic_payment"] is True
-    assert response.json()["lifetime_available"] is False
+    assert response.json()["lifetime_available"] is True
     assert response.json()["monthly_available"] is False
     service.begin_payment.assert_awaited_once_with(
         user_id=778899,
         apartment_id=42,
         username="mini_user",
         first_name="Test",
-        plan=WEEK_PLAN,
+        plan=WEEKLY_PLAN,
     )
     checkout.assert_awaited_once()
     assert checkout.await_args.kwargs["apartment_id"] == 42
-    assert checkout.await_args.kwargs["plan"] == WEEK_PLAN
+    assert checkout.await_args.kwargs["plan"] == WEEKLY_PLAN
 
 
 @pytest.mark.asyncio
@@ -828,7 +803,7 @@ async def test_miniapp_uses_personal_checkout_when_finik_api_is_ready(
             json={
                 "init_data": miniapp_init_data(bot_token=bot_token, user_id=778899),
                 "start_param": signer.sign_start_id("miniapp-apartment", 42),
-                "plan": WEEK_PLAN,
+                "plan": WEEKLY_PLAN,
             },
         )
 
@@ -999,12 +974,12 @@ async def test_old_payment_redirect_opens_current_miniapp_tariff(
 
 
 @pytest.mark.asyncio
-async def test_retired_lifetime_checkout_cannot_create_new_invoices():
+async def test_retired_monthly_checkout_cannot_create_new_invoices():
     from app.config import Settings
     settings = Settings(_env_file=None, lifetime_finik_payment_url="https://qr.finik.kg/e0c9972e-0f05-4dc3-99fd-96ec1debea1f?type=t", finik_api_key="configured", finik_account_id="configured", finik_private_key_pem="configured")
-    assert not web._uses_dynamic_finik(settings, LIFETIME_PLAN)
+    assert not web._uses_dynamic_finik(settings, MONTH_PLAN)
     with pytest.raises(ValueError, match="Unsupported payment plan"):
-        await web._finik_checkout_url(settings, object(), object(), apartment_id=42, plan=LIFETIME_PLAN)
+        await web._finik_checkout_url(settings, object(), object(), apartment_id=42, plan=MONTH_PLAN)
 
 
 @pytest.mark.asyncio

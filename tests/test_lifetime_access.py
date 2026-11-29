@@ -69,7 +69,7 @@ async def test_old_pending_checkout_can_switch_to_lifetime(repositories, service
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("plan", "price"), [("weekly_7d", 399), ("lifetime", 999)])
+@pytest.mark.parametrize(("plan", "price"), [("weekly_7d", 499), ("lifetime", 999)])
 async def test_miniapp_checkout_and_automatic_access_end_to_end(repositories, service, monkeypatch, plan, price):
     from unittest.mock import AsyncMock
     from types import SimpleNamespace

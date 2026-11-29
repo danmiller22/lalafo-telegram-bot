@@ -11,14 +11,18 @@ async def test_bot_profile_removes_command_menu():
     bot = SimpleNamespace(
         get_me=AsyncMock(return_value=SimpleNamespace(username="arenda312bot", id=1)),
         set_my_name=AsyncMock(),
+        set_my_description=AsyncMock(),
+        set_my_short_description=AsyncMock(),
         delete_my_commands=AsyncMock(),
     )
 
     await configure_bot_profile(SimpleNamespace(bot=bot))
 
-    bot.set_my_name.assert_awaited_once_with(name="Arenda KG")
+    bot.set_my_name.assert_awaited_once_with(name="Rentify")
 
     bot.delete_my_commands.assert_awaited_once_with()
+    assert "не риелторы" in bot.set_my_description.await_args.kwargs["description"]
+    assert "ошибаться" in bot.set_my_description.await_args.kwargs["description"]
 
 
 @pytest.mark.asyncio

@@ -153,11 +153,11 @@ async def test_new_customer_sees_search_entry_before_any_cards(repositories):
         source="lalafo",
     )
 
-    assert "999 сом" in message.answer.await_args.args[0]
-    assert "499 сом" in message.answer.await_args.args[0]
+    assert "Персональный подбор доступен клиентам, которые уже оплатили" in message.answer.await_args.args[0]
+    assert "999 сом" not in message.answer.await_args.args[0]
     bot.send_photo.assert_not_awaited()
     footer = message.answer.await_args.kwargs["reply_markup"]
-    assert "startapp=personal_" in footer.inline_keyboard[0][0].url
+    assert footer.inline_keyboard[0][0].url == "https://t.me/rentifykg"
 
 
 def test_matching_filters_offer_only_requested_rooms_quick_districts_and_60k():
@@ -170,7 +170,6 @@ def test_matching_filters_offer_only_requested_rooms_quick_districts_and_60k():
     assert [button.callback_data for button in room_buttons] == [
         "matching:room:studio",
         "matching:room:1",
-        "matching:room:2",
     ]
 
     seller_buttons = [

@@ -29,18 +29,18 @@ async def test_contact_payment_checked_and_granted_once(repositories, service, m
     assert timedelta(minutes=4, seconds=50) < expires - datetime.now(timezone.utc) <= timedelta(minutes=5)
     assert (await create_checkout(sessions, settings(), request_id=submission.request.id))[0] == url
     assert create.await_count == 1
-    assert create.await_args.kwargs['amount'] == 399
+    assert create.await_args.kwargs['amount'] == 499
     assert create.await_args.kwargs['service_name'] == 'Доступ на 7 дней Rentify'
     assert create.await_args.kwargs['comments'] == 'Оплата доступа Rentify на 7 дней'
     async with sessions() as session:
         attempt = await session.scalar(select(XPayAttempt))
         token = attempt.token
     status = AsyncMock(return_value={'qr_transaction_id':'Provider123', 'pay_status':'COMPLETED',
-        'request_amount':39800,'amount':39900,'transaction_uuid':'uuid'})
+        'request_amount':49800,'amount':49900,'transaction_uuid':'uuid'})
     monkeypatch.setattr(XPayClient, 'status', status)
     assert (await reconcile(sessions, settings(), token))[0] == 'amount_mismatch'
     assert (await service.contact_status(100, apartment.id)).status != 'approved'
-    status.return_value['request_amount'] = 39900
+    status.return_value['request_amount'] = 49900
     assert (await reconcile(sessions, settings(), token))[0] == 'approved'
     assert (await reconcile(sessions, settings(), token))[0] == 'already_paid'
     result = await service.contact_status(100, apartment.id)
@@ -291,7 +291,7 @@ async def test_retired_personal_checkout_is_rejected(repositories, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_existing_499_weekly_checkout_settles_after_price_drop(repositories, monkeypatch):
+async def test_existing_399_weekly_checkout_settles_after_price_increase(repositories, monkeypatch):
     apartments, payments, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad())
     request = (await payments.submit(user_id=919, apartment_id=apartment.id,
@@ -299,13 +299,13 @@ async def test_existing_499_weekly_checkout_settles_after_price_drop(repositorie
     now = datetime.now(timezone.utc)
     async with sessions.begin() as session:
         session.add(XPayAttempt(request_id=request.id, token='BeforePriceDrop',
-            provider_id='BeforePriceDrop', checkout_plan=WEEKLY_PLAN, expected_amount=499,
+            provider_id='BeforePriceDrop', checkout_plan=WEEKLY_PLAN, expected_amount=399,
             status='waiting', created_at=now, expires_at=now+timedelta(minutes=5)))
     monkeypatch.setattr(XPayClient, 'status', AsyncMock(return_value={
-        'pay_status':'COMPLETED', 'amount':49900, 'request_amount':49900,
+        'pay_status':'COMPLETED', 'amount':39900, 'request_amount':39900,
         'transaction_uuid':'verified-original-amount'}))
     assert (await reconcile(sessions, settings(), 'BeforePriceDrop'))[0] == 'approved'
     async with sessions() as session:
         ledger = await session.scalar(select(PaymentHistory).where(PaymentHistory.telegram_user_id==919))
-        assert ledger.amount == 499 and ledger.plan == WEEKLY_PLAN
+        assert ledger.amount == 399 and ledger.plan == WEEKLY_PLAN
         assert ledger.access_expires_at-ledger.paid_at == timedelta(days=7)

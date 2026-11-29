@@ -15,17 +15,17 @@ def test_daily_agent_allowance_never_exceeds_twenty_percent(ordinary, expected):
     assert realtor_allowance(ordinary,60) == expected
 
 
-@pytest.mark.parametrize('ordinary,total,agents', [(120,80,8),(68,80,16),(67,80,16),(51,63,12),(50,62,12),(49,61,12),(48,60,12),(47,58,11),(10,12,2),(0,0,0)])
-def test_two_periods_publish_eighty_with_adaptive_mix(ordinary,total,agents):
+@pytest.mark.parametrize('ordinary', [120,68,67,51,50,49,48,47,10,0])
+def test_two_periods_publish_one_hundred_with_owner_first_backfill(ordinary):
     stock = _apartments(ordinary,central=True,start_id=1) + _apartments(100,central=True,start_id=200,owner=False)
     start = datetime(2026,11,13,5,tzinfo=BISHKEK)
     first = plan_period(stock,period_start=start,rng=random.Random(1))
     used = {p.apartment.id for p in first}
     second = plan_period([a for a in stock if a.id not in used],period_start=start+timedelta(minutes=630),prior_total=len(first), prior_non_owners=sum(p.apartment.seller_type != "owner" for p in first), rng=random.Random(2))
     rows = first+second
-    assert len(rows) == total and len({p.apartment.id for p in rows}) == total
-    assert sum(p.apartment.seller_type=='realtor' for p in rows) == agents
-    assert agents*100 <= total*20
+    assert len(rows) == 100 and len({p.apartment.id for p in rows}) == 100
+    assert sum(p.apartment.seller_type=='realtor' for p in rows) == max(0,100-ordinary)
+    assert sum(p.apartment.seller_type=='owner' for p in rows) == min(100,ordinary)
 
 
 @pytest.mark.asyncio

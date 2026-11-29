@@ -116,30 +116,40 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     @media (max-width: 350px) {{ h1 {{ font-size: 28px; }} .plan-heading {{ font-size: 16px; gap: 8px; padding-right: 65px; }} .tariff-button {{ padding: 17px; }} .popular {{ font-size: 10px; padding: 5px 7px; right: 9px; }} }}
     .agreement-dialog {{ width: min(92vw, 460px); max-height: 82vh; border: 1px solid #879b9260; border-radius: 16px; padding: 20px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #172b24); }}
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
+    .access-benefits {{ background: #eef6f3; border: 1px solid #cce4d9; border-radius: 18px; padding: 18px; margin: 18px 0; text-align: left; color: #183d30; }}
+    .access-benefits strong {{ font-size: 18px; line-height: 1.4; }}
+    .access-benefits p {{ margin: 10px 0; line-height: 1.5; }}
+    .access-benefits small {{ display: block; color: #49675b; line-height: 1.45; }}
     .hidden {{ display: none !important; }}
   </style>
 </head>
 <body>
 <main id="lifetime-checkout">
   <button id="back" class="back-button" aria-label="Назад">← Назад</button>
-  <div class="brand">Arenda.&#8288;KG</div>
-  <h1 id="title">Получить доступ</h1>
+  <div class="brand">Rentify</div>
+  <h1 id="title">Контакты квартир — напрямую</h1>
   <p id="intro" class="intro">Доступ ко всем контактам для прямой связи</p>
   <div id="status" class="status hidden" role="status" aria-live="polite"></div>
   <a id="other-apartments" class="button secondary hidden" href="https://t.me/rentifykg">Смотреть актуальные квартиры</a>
+  <section id="access-benefits" class="access-benefits" aria-label="Что входит в доступ">
+    <strong id="offer-summary">{WEEK_PRICE} сом — все доступные контакты на 7 дней</strong>
+    <p>Один платёж для просмотра нескольких квартир.</p>
+    <p>Доступ открывается автоматически после подтверждения оплаты.</p>
+    <small>Мы не риелторы. Отбор выполняет ИИ и может ошибаться. Автором объявления может быть посредник.</small>
+  </section>
   <div id="tariff-description">
     <button id="pay-weekly" class="tariff-button" aria-pressed="true"{'' if payment_urls else ' disabled'}>
       <span class="plan-heading">Недельный доступ</span>
       <span class="plan-price">{WEEK_PRICE} сом</span><span class="plan-note">7 дней</span>
     </button>
     <button id="pay-lifetime" class="tariff-button" aria-pressed="false"{'' if payment_urls else ' disabled'}>
-      <span class="popular">Популярный</span>
+      <span class="popular">Без продления</span>
       <span class="plan-heading"><svg class="plan-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>Бессрочный доступ</span>
       <span class="plan-price">{LIFETIME_PRICE} сом</span><span class="plan-note">Навсегда</span>
     </button>
   </div>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
-  <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплата</button>
+  <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Получить доступ</button>
   <p id="agreement-caption" class="agreement-caption">Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
   <a id="privacy" class="privacy hidden">Политика конфиденциальности</a>
   <section id="checkout" class="checkout hidden">
@@ -151,6 +161,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     <div id="details" class="details"></div>
   </div>
   <a id="phone" class="phone hidden"></a>
+  <a id="share-apartment" class="button secondary hidden" target="_blank" rel="noopener">Поделиться квартирой</a>
   <a id="personal-setup" class="button primary hidden">Настроить подбор в боте</a>
   <dialog id="agreement" class="agreement-dialog" aria-label="Пользовательский договор">
     <button id="close-agreement" class="secondary">Закрыть</button>
@@ -202,7 +213,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       }}, Math.max(1000, preparedUntil[plan] - Date.now()));
     }}).catch(error => {{
       // A failed warm-up is not fatal: the click creates the checkout itself.
-      if (!silent) message(error.message);
+      if (!silent) {{ track("checkout_error"); message(error.message); }}
     }}).finally(() => {{ checkoutPreparation[plan] = null; }});
     return checkoutPreparation[plan];
   }}
@@ -288,6 +299,9 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     show("phone", approved);
     const canPay = !approved && !waiting && !apartmentUnavailable;
     show("tariff-description", canPay);
+    show("access-benefits", canPay);
+    show("share-apartment", Boolean(data.share_url));
+    if (data.share_url) el("share-apartment").href = "https://t.me/share/url?url=" + encodeURIComponent(data.share_url) + "&text=" + encodeURIComponent("Квартира в Бишкеке · Rentify");
     show("checkout", waiting);
     show("privacy", !approved);
     show("agreement-caption", !approved && !apartmentUnavailable);
@@ -377,6 +391,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (!offeredPlans.includes(plan)) return;
     telegramContext();
     selectedPlan = plan;
+    track("tariff_selected");
     tariffsView = false;
     paymentExpected = true;
     const navigation = ++navigationVersion;
@@ -494,6 +509,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
   }};
   function updatePlanSelection() {{
+    el("offer-summary").textContent = selectedPlan === "lifetime" ? "{LIFETIME_PRICE} сом — все доступные контакты без ограничения срока" : "{WEEK_PRICE} сом — все доступные контакты на 7 дней";
+    el("pay-now").textContent = selectedPlan === "lifetime" ? "Получить доступ за {LIFETIME_PRICE} сом" : "Получить доступ за {WEEK_PRICE} сом";
     el("pay-lifetime").setAttribute("aria-pressed", String(selectedPlan === "lifetime"));
     el("pay-weekly").setAttribute("aria-pressed", String(selectedPlan === "weekly_7d"));
   }}
@@ -516,10 +533,15 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       await prepareCheckout(plan, true);
     }})().finally(() => {{ planSwitch = null; }});
   }}
+  function track(event) {{
+    if (initData && startParam) api("/miniapp/api/event", {{event}}).catch(() => {{}});
+  }}
+  el("share-apartment").onclick = () => track("share_clicked");
   function selectPlan(plan) {{
     if (accessApproved || apartmentUnavailable || paymentOpening || !offeredPlans.includes(plan)) return;
     const previous = selectedPlan;
     selectedPlan = plan;
+    track("tariff_selected");
     updatePlanSelection();
     if (prefetchCheckout && sessionReady && previous !== plan) switchPrefetchedPlan(previous, plan);
     if (sessionReady) {{ accessApproved = false; loadSelectedPlan(); }}
