@@ -519,7 +519,7 @@ def test_quality_prefers_requested_area_and_photos_over_low_price():
 
 
 def test_quality_prefers_affordable_central_apartments_with_useful_photos():
-    central_bargain = make_ad(district="Центр", photo_urls=["1"] * 5, price=25_000)
+    central_bargain = make_ad(district="Филармония", photo_urls=["1"] * 5, price=25_000)
     central_expensive = make_ad(district="ЦУМ", photo_urls=["1"] * 10, price=39_000)
     cheap_outskirts = make_ad(district="Асанбай", photo_urls=["1"] * 10, price=20_000)
 

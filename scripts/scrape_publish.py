@@ -332,10 +332,12 @@ def is_central_district(district: str | None) -> bool:
 
 def candidate_quality(ad: LalafoAd) -> tuple:
     """Prefer requested areas, affordable rents and useful photos."""
+    from app.listing_quality import central_location_rank
     updated_at = ad.source_updated_at.timestamp() if ad.source_updated_at else 0
     return (
         minimum_price_for_rooms(ad.rooms) <= ad.price <= (
             TWO_BEDROOM_MAX_PRICE if ad.rooms == '2' else SOURCE_MAX_PRICE),
+        -central_location_rank(ad.district),
         district_priority(ad.district) > 0,
         -rental_value_band(ad.price, ad.rooms, ad.source_description),
         district_priority(ad.district),

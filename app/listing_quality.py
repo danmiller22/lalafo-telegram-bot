@@ -106,3 +106,18 @@ def mix_prices(items: list, *, rng=None) -> list:
         if not buckets[selected]:
             del buckets[selected]
     return result
+
+
+def central_location_rank(district: str | None) -> int:
+    """Prefer named central locations; a parser's generic Center is not proof."""
+    text=re.sub(r'[-–—]', ' ', (district or '').casefold().replace('ё','е'))
+    if central_intersection(district) or any(term in text for term in (
+        'золотой квадрат','моссовет','филармони','эркиндик','цум','гум',
+        'дордой плаза','dordoi plaza','бишкек парк','bishkek park','ак эмир','ала тоо',
+    )):
+        return 0
+    if re.search(r'восток\s*5(?!\d)',text) or any(term in text for term in ('вефа','азия молл','политех','бгу')):
+        return 1
+    if not text.strip() or text.strip() in {'центр','центр города','центральный район','бишкек'}:
+        return 2
+    return 3

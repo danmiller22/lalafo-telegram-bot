@@ -517,6 +517,10 @@ class ApartmentRepository:
         if not ad.district and ad.price >= 25_000:
             ad = ad.model_copy(update={"district": "Центр"})
         fingerprint = ad_fingerprint(ad)
+        # Preserve title-only contact bans in cached publication snapshots.
+        source_text = ad.source_description or ""
+        if ad.source_title and not source_text.startswith(ad.source_title):
+            source_text = ad.source_title + "\n" + source_text
         now = datetime.now(timezone.utc)
         async with self.sessions.begin() as session:
             result = await session.execute(
@@ -527,7 +531,7 @@ class ApartmentRepository:
                 apartment = Apartment(
                     lalafo_id=ad.lalafo_id,
                     source_url=ad.source_url,
-                    source_description=ad.source_description,
+                    source_description=source_text,
                     phone=ad.phone,
                     phone_source_version=PHONE_SOURCE_VERSION,
                     fingerprint=fingerprint,
@@ -553,7 +557,7 @@ class ApartmentRepository:
                 session.add(apartment)
             else:
                 apartment.source_url = ad.source_url
-                apartment.source_description = ad.source_description
+                apartment.source_description = source_text
                 apartment.phone = ad.phone
                 apartment.phone_source_version = PHONE_SOURCE_VERSION
                 apartment.fingerprint = fingerprint
