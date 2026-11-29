@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 5
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       PAYMENT_AUDIT_TIMEZONE: ${{ inputs.timezone }}
     steps:
       - uses: actions/checkout@v7
@@ -27,3 +28,5 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Print aggregate funnel only
         run: python -m scripts.payment_funnel_audit
+      - name: Probe provider and webhook without creating or changing payments
+        run: python -m scripts.payment_provider_probe
