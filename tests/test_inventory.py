@@ -1031,7 +1031,7 @@ async def test_claim_restores_requested_mix_after_realtor_heavy_publications(rep
     realtor = await apartments.upsert_discovered(make_ad(
         lalafo_id=99010, owner_listing=False, district="ЦУМ"
     ))
-    owner = await apartments.upsert_discovered(make_ad(lalafo_id=99011))
+    owner = await apartments.upsert_discovered(make_ad(lalafo_id=99011, district="ЦУМ"))
     async with sessions.begin() as session:
         for index, apartment in enumerate((realtor, owner)):
             session.add(ApartmentInventoryQueue(

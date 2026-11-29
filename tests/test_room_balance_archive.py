@@ -96,6 +96,7 @@ def test_room_mix_prefers_one_bedrooms_but_keeps_other_types():
     pool = _apartments(36, central=True, start_id=980000)
     for i, apartment in enumerate(pool):
         apartment.rooms = ("1", "studio", "2")[i % 3]
+        apartment.price = 25000  # Mix breaks ties only after location and value.
     selected = _pick_for_window(pool, 20, {}, {}, {}, central=True, seller_remaining={"owner":36, "_ordinary":36})
     assert Counter(item.rooms for item in selected) == {"1":10, "studio":5, "2":5}
 

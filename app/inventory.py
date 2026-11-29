@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.lalafo.exclusions import is_excluded_contact, is_excluded_agency, is_permanently_excluded, EXCLUDED_CONTACT_SUFFIXES
 from app.state import normalized_district, ListingIndex, ad_fingerprint
-from app.listing_quality import district_priority, price_bucket, mix_prices, rental_value_band, price_mix_rank
+from app.listing_quality import central_location_rank, district_priority, price_bucket, mix_prices, rental_value_band, price_mix_rank
 from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, seller_policy_eligible
 from app.telegram.formatting import is_supported_source
 from app.shared_housing import SHARED_ROOMS, SHARED_MIN_PRICE, SHARED_MAX_PRICE
@@ -29,7 +29,7 @@ from app.seller_mix import REALTOR_BASE_PERCENT
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
 ALLOWED_ROOMS = frozenset(PUBLIC_ROOMS)
-CENTRAL_DAILY_SHARE = 0.50
+CENTRAL_DAILY_SHARE = 1.0
 
 
 def _room_mix_score(room: str | None, counts: dict[str, int]) -> tuple[int, int]:
@@ -171,10 +171,7 @@ def randomized_period_times(
 
 
 def is_central(district: str | None) -> bool:
-    # Importing this constant keeps discovery and queue planning on exactly the
-    # same definition of "center".
-    from scripts.scrape_publish import is_central_district
-    return is_central_district(district)
+    return central_location_rank(district) == 0
 
 
 @dataclass(frozen=True)
@@ -190,7 +187,7 @@ def _candidate_key(item: Apartment, *, central: bool) -> tuple[object, ...]:
     last_seen = as_utc(item.last_seen_at or item.updated_at)
     hot = last_seen >= datetime.now(timezone.utc) - timedelta(hours=24)
     return (
-        district_priority(item.district) == 0,
+        central_location_rank(item.district),
         rental_value_band(item.price, item.rooms, getattr(item, "source_description", None)),
         -district_priority(item.district),
         not item.discovery_priority,
@@ -248,7 +245,9 @@ def _pick_for_window(
     *,
     central: bool,
     seller_remaining: dict[str, int],
+    medians: dict | None = None,
 ) -> list[Apartment]:
+    from app.rental_market import value_rank
     picked: list[Apartment] = []
     while len(picked) < count:
         eligible = [item for item in pool if seller_remaining.get(_seller_type(item), 0) > 0
@@ -261,14 +260,16 @@ def _pick_for_window(
             district = normalized_district(item.district) or "unknown"
             bucket = price_bucket(item.price)
             return (
+                central_location_rank(item.district),
                 _seller_type(item) == "realtor",
+                value_rank(item.price, item.rooms, item.district, medians or {}),
+                rental_value_band(item.price, item.rooms, getattr(item, "source_description", None)),
+                item.price,
                 getattr(item, "publication_status", "discovered") == "published",
                 district_priority(item.district) == 0,
                 _seller_type(item) == "realtor" and item.rooms != "1",
                 *_room_mix_score(item.rooms, room_counts),
                 not getattr(item, "active", True) or getattr(item, "availability_status", None) == "unavailable",
-                rental_value_band(item.price, item.rooms, getattr(item, "source_description", None)),
-                item.price,
                 price_mix_rank(bucket, price_counts),
                 -district_priority(item.district),
                 item.price > 35_000,
@@ -307,6 +308,7 @@ def plan_period(
     prior_total: int = 0,
     prior_non_owners: int = 0,
     rng: random.Random | None = None,
+    medians: dict | None = None,
 ) -> list[PlannedApartment]:
     """Create one half of the daily target in evenly spaced slots."""
     rng = rng or random.SystemRandom()
@@ -376,27 +378,27 @@ def plan_period(
         district_counts,
         price_counts,
         central=True,
-        seller_remaining=seller_remaining,
+        seller_remaining=seller_remaining, medians=medians,
     )
     # Fill from recognized residential areas before falling back to locations
     # outside the priority list. Keep all remaining areas eligible as reserve.
     preferred_other = [item for item in other_pool if district_priority(item.district) > 0]
     selected.extend(_pick_for_window(
         preferred_other, target_count - len(selected), room_counts, district_counts,
-        price_counts, central=False, seller_remaining=seller_remaining,
+        price_counts, central=False, seller_remaining=seller_remaining, medians=medians,
     ))
     used_ids = {item.id for item in selected}
     reserve_pool = [item for item in central_pool + other_pool if item.id not in used_ids]
     selected.extend(_pick_for_window(
         reserve_pool, target_count - len(selected), room_counts, district_counts,
-        price_counts, central=False, seller_remaining=seller_remaining,
+        price_counts, central=False, seller_remaining=seller_remaining, medians=medians,
     ))
     if len(selected) < target_count and repeat_pool:
         rng.shuffle(repeat_pool)
         selected.extend(_pick_for_window(
             repeat_pool, target_count - len(selected), room_counts,
             district_counts, price_counts, central=False,
-            seller_remaining=seller_remaining,
+            seller_remaining=seller_remaining, medians=medians,
         ))
     selected = mix_sellers(mix_prices(selected, rng=rng))
     schedule = randomized_period_times(
@@ -867,8 +869,11 @@ class InventoryRepository:
             ) or 0) + sum(event.seller_type != "owner" for event in outside_events)
             used_in_period = reserved_in_period + published_outside_queue
             realtor_goal = (period_target + int(period.hour == 5)) // 2
+            from app.rental_market import daily_medians
+            medians = await daily_medians(session, now=now)
             planned = plan_period(
                 fresh_stock + historical_stock,
+                medians=medians,
                 period_start=period,
                 non_owner_limit=remaining_non_owners,
                 non_owner_target=max(0, realtor_goal - period_realtors),
@@ -1119,16 +1124,12 @@ class InventoryRepository:
                     return None
             requested_rows = [row for row in due_rows if row[4].startswith(REQUESTED_WINDOW_PREFIX)]
             due_rows = requested_rows or due_rows
-            central_needed = published_central < math.ceil(
-                (published_today + 1) * CENTRAL_DAILY_SHARE
-            )
-            preferred_seller = "owner"
-            preferred_seller_rows = [row for row in due_rows if row[2] == preferred_seller]
+            # Take the best available location tier first. Owners remain the
+            # first choice within that tier; the daily count has no area cap.
+            best_location = min(central_location_rank(row[1]) for row in due_rows)
+            due_rows = [row for row in due_rows if central_location_rank(row[1]) == best_location]
+            preferred_seller_rows = [row for row in due_rows if row[2] == "owner"]
             due_rows = preferred_seller_rows or due_rows
-            preferred_rows = [row for row in due_rows if district_priority(row[1]) > 0]
-            due_rows = preferred_rows or due_rows
-            area_rows = [row for row in due_rows if is_central(row[1]) == central_needed]
-            due_rows = area_rows or due_rows
             recent_prices = [row.price for row in day_publications if as_utc(row.published_at) <= now][:6]
             recent_buckets = [price_bucket(price) for price in recent_prices]
             day_price_counts = {}
@@ -1149,16 +1150,15 @@ class InventoryRepository:
             selected_id = min(due_rows, key=lambda row: (
                 not row[4].startswith(REQUESTED_WINDOW_PREFIX),
                 value_rank(row[3], row[5], row[1], medians),
+                rental_value_band(row[3], row[5], row[6]),
+                row[3],
                 row[2] == "realtor" and row[5] != "1",
                 *_room_mix_score(row[5], day_room_counts),
                 row[5] in recent_rooms,
                 bool(recent_rooms) and row[5] == recent_rooms[0],
                 not row[7] or row[8] == "unavailable",
-                rental_value_band(row[3], row[5], row[6]),
-                row[3],
                 price_mix_rank(price_bucket(row[3]), day_price_counts),
                 bool(recent_buckets) and price_bucket(row[3]) == recent_buckets[0],
-                rental_value_band(row[3], row[5], row[6]),
                 -district_priority(row[1]),
                 row[3] > 35_000,
                 recent_buckets.count(price_bucket(row[3])),

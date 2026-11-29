@@ -1470,6 +1470,7 @@ async def health() -> JSONResponse:
                 "timezone": "Asia/Bishkek", "spacing_minutes": PUBLICATION_SPACING_MINUTES, "watermark_check": False,
                 "repeat_after_hours": 72, "allowed_sources": ["lalafo.kg"],
                 "feed_runner": "koyeb", "minimum_reserve": 20,
+                "selection_priority": "named_center_then_value_then_price",
                 "market_preference": {"refresh": "daily", "max_median_ratio": 1.1, "minimum_samples": 5},
                 "seller_mix": {"mode": "owners_first_with_realtor_backfill", "realtor_min_percent": 0, "realtor_max_percent": 100, "unknown_included": False,
                                "realtor_daily_target": 0, "realtor_daily_max": MAX_PUBLICATIONS_PER_DAY},
