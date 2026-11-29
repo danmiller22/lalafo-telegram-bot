@@ -14,9 +14,9 @@ async def main():
         chat = await bot.get_chat(CHAT_ID)
         if chat.id != CHAT_ID or (chat.username and chat.username.lower() != 'rentifykg'):
             raise ValueError('UnexpectedShowcase')
-        current = chat.description or ''
+        current = (chat.description or '').strip()
         requested = os.environ.get('SHOWCASE_DESCRIPTION', '').strip()
-        proposed = requested or (current if LINE in current else (current + '\n\n' + LINE).strip())
+        proposed = requested or (current if LINE in current else (current + '\n' + LINE).strip())
         if os.environ.get('APPLY_DESCRIPTION') != 'true':
             print(json.dumps({'current_description': current, 'proposed_description': proposed,
                               'length': len(proposed)}, ensure_ascii=False))
