@@ -116,10 +116,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     @media (max-width: 350px) {{ h1 {{ font-size: 28px; }} .plan-heading {{ font-size: 16px; gap: 8px; padding-right: 65px; }} .tariff-button {{ padding: 17px; }} .popular {{ font-size: 10px; padding: 5px 7px; right: 9px; }} }}
     .agreement-dialog {{ width: min(92vw, 460px); max-height: 82vh; border: 1px solid #879b9260; border-radius: 16px; padding: 20px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #172b24); }}
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
-    .access-benefits {{ background: #eef6f3; border: 1px solid #cce4d9; border-radius: 18px; padding: 18px; margin: 18px 0; text-align: left; color: #183d30; }}
-    .access-benefits strong {{ font-size: 18px; line-height: 1.4; }}
-    .access-benefits p {{ margin: 10px 0; line-height: 1.5; }}
-    .access-benefits small {{ display: block; color: #49675b; line-height: 1.45; }}
+    .access-benefits {{ margin: 12px 0 18px; text-align: left; font-size: 14px; line-height: 1.5; }}
+    .access-benefits p {{ margin: 6px 0; }}
     .hidden {{ display: none !important; }}
   </style>
 </head>
@@ -131,12 +129,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <p id="intro" class="intro">Доступ ко всем контактам для прямой связи</p>
   <div id="status" class="status hidden" role="status" aria-live="polite"></div>
   <a id="other-apartments" class="button secondary hidden" href="https://t.me/rentifykg">Смотреть актуальные квартиры</a>
-  <section id="access-benefits" class="access-benefits" aria-label="Что входит в доступ">
-    <strong id="offer-summary">{WEEK_PRICE} сом — все доступные контакты на 7 дней</strong>
-    <p>Один платёж для просмотра нескольких квартир.</p>
-    <p>Доступ открывается автоматически после подтверждения оплаты.</p>
-    <small>Мы не риелторы. Отбор выполняет ИИ и может ошибаться. Автором объявления может быть посредник.</small>
-  </section>
   <div id="tariff-description">
     <button id="pay-weekly" class="tariff-button" aria-pressed="true"{'' if payment_urls else ' disabled'}>
       <span class="plan-heading">Недельный доступ</span>
@@ -148,6 +140,10 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       <span class="plan-price">{LIFETIME_PRICE} сом</span><span class="plan-note">Навсегда</span>
     </button>
   </div>
+  <section id="access-benefits" class="access-benefits" aria-label="Условия доступа">
+    <p>{WEEK_PRICE} сом - все контакты на 7 дней</p>
+    <p>{LIFETIME_PRICE} - все контакты навсегда</p>
+  </section>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
   <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Получить доступ</button>
   <p id="agreement-caption" class="agreement-caption">Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
@@ -509,7 +505,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
   }};
   function updatePlanSelection() {{
-    el("offer-summary").textContent = selectedPlan === "lifetime" ? "{LIFETIME_PRICE} сом — все доступные контакты без ограничения срока" : "{WEEK_PRICE} сом — все доступные контакты на 7 дней";
     el("pay-now").textContent = selectedPlan === "lifetime" ? "Получить доступ за {LIFETIME_PRICE} сом" : "Получить доступ за {WEEK_PRICE} сом";
     el("pay-lifetime").setAttribute("aria-pressed", String(selectedPlan === "lifetime"));
     el("pay-weekly").setAttribute("aria-pressed", String(selectedPlan === "weekly_7d"));
