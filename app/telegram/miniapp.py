@@ -96,7 +96,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     @media (prefers-reduced-motion: reduce) {{ button.loading::after {{ animation: none; }} }}
     button:focus-visible, a:focus-visible {{ outline: 3px solid #2455ce; outline-offset: 3px; }}
     .status {{ padding: 12px 14px; margin: 0 0 14px; border-radius: 12px; background: #edf2fc; font-size: 15px; line-height: 1.4; }}
-    .privacy {{ display: block; text-align: center; font-size: 13px; color: #54627a; margin: 22px 4px 0; border-top: 1px solid #e4e5e7; text-decoration: none; padding: 14px 0 4px; }}
     .phone {{ display: block; background: var(--accent); color: #fff; border-radius: 12px; padding: 16px; font-size: 22px; font-weight: 800; text-align: center; text-decoration: none; word-break: break-word; margin-top: 16px; }}
     .photos {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }}
     .photos img {{ width: 100%; height: 140px; object-fit: cover; border-radius: 12px; }}
@@ -145,7 +144,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
   <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплатить {WEEK_PRICE} сом</button>
   <p id="agreement-caption" class="agreement-caption">Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
-  <a id="privacy" class="privacy hidden">Политика конфиденциальности</a>
   <section id="checkout" class="checkout hidden">
     <button id="access" class="primary hidden">Я оплатил(а)</button>
     <button id="reopen-payment" class="secondary hidden" style="margin-top:10px">Открыть оплату ещё раз</button>
@@ -155,7 +153,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     <div id="details" class="details"></div>
   </div>
   <a id="phone" class="phone hidden"></a>
-  <a id="share-apartment" class="button secondary hidden" target="_blank" rel="noopener">Поделиться квартирой</a>
   <a id="personal-setup" class="button primary hidden">Настроить подбор в боте</a>
   <dialog id="agreement" class="agreement-dialog" aria-label="Пользовательский договор">
     <button id="close-agreement" class="secondary">Закрыть</button>
@@ -294,10 +291,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     const canPay = !approved && !waiting && !apartmentUnavailable;
     show("tariff-description", canPay);
     show("access-benefits", canPay);
-    show("share-apartment", Boolean(data.share_url));
-    if (data.share_url) el("share-apartment").href = "https://t.me/share/url?url=" + encodeURIComponent(data.share_url) + "&text=" + encodeURIComponent("Квартира в Бишкеке · Rentify");
     show("checkout", waiting);
-    show("privacy", !approved);
     show("agreement-caption", !approved && !apartmentUnavailable);
     show("pay-lifetime", canPay);
     show("pay-weekly", canPay);
@@ -314,9 +308,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     el("access").textContent = "Я оплатил(а)";
     show("reopen-payment", waiting && data.status === "awaiting_receipt");
     if (serverWaiting) startPaymentPolling();
-    if (!approved) {{
-      el("privacy").href = data.privacy_url || "#";
-    }}
     if (approved) {{
       accessApproved = true;
       if (paymentPoll) clearTimeout(paymentPoll);
@@ -529,7 +520,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   function track(event) {{
     if (initData && startParam) api("/miniapp/api/event", {{event}}).catch(() => {{}});
   }}
-  el("share-apartment").onclick = () => track("share_clicked");
   function selectPlan(plan) {{
     if (accessApproved || apartmentUnavailable || paymentOpening || !offeredPlans.includes(plan)) return;
     const previous = selectedPlan;
