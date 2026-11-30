@@ -139,7 +139,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   </div>
   <section id="access-benefits" class="access-benefits" aria-label="Условия доступа">
     <p>{WEEK_PRICE} сом - все контакты на 7 дней</p>
-    <p>{LIFETIME_PRICE} - все контакты навсегда</p>
+    <p>{LIFETIME_PRICE} сом - все контакты навсегда</p>
   </section>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
   <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплатить {WEEK_PRICE} сом</button>

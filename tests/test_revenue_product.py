@@ -21,7 +21,7 @@ def test_product_has_consistent_offer_and_no_new_personal_matching():
     assert not any((b.callback_data or '').startswith('matching:') for b in keys)
     html=mini_app_html()
     assert '499 сом - все контакты на 7 дней' in html
-    assert '999 - все контакты навсегда' in html
+    assert '999 сом - все контакты навсегда' in html
     assert html.index('id="pay-lifetime"') < html.index('id="access-benefits"') < html.index('id="pay-now"')
     assert 'Один платёж для просмотра нескольких квартир' not in html
     assert 'Автором объявления может быть посредник.' not in html
