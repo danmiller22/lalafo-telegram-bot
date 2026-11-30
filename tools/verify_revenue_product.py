@@ -42,7 +42,7 @@ async def main():
                 daily_target=health['publication_policy']['daily_target'],queue=health['apartment_scheduler']['queued_count'],
                 payment_ready=health.get('xpay_auto_payment')=='ready',name_verified=name.name=='Rentify',
                 description_verified=description.description==BOT_DESCRIPTION,short_description_verified=short.short_description==BOT_SHORT_DESCRIPTION,
-                offer_verified=f'{WEEK_PRICE} сом - все контакты на 7 дней' in html and '999 - все контакты навсегда' in html,
+                offer_verified=f'{WEEK_PRICE} сом - все контакты на 7 дней' in html and '999 сом - все контакты навсегда' in html,
                 business_monitor=health.get('hosted_rental_feed',{}).get('business_monitor'))
     print('PRODUCT_ACCEPTANCE='+json.dumps(result,ensure_ascii=False))
     if not (result['weekly_price']==WEEK_PRICE and result['weekly_days']==7 and result['daily_target']==100
