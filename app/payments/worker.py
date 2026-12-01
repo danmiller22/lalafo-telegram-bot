@@ -71,9 +71,9 @@ async def process_checkout_recoveries(runtime) -> int:
             await payments.finish_payment_reminder(request.id, include_siblings=False)
             continue
         try:
-            from app.web import _finik_checkout_url
+            from app.web import _xpay_checkout_url
 
-            checkout_url = await _finik_checkout_url(
+            checkout_url = await _xpay_checkout_url(
                 settings,
                 payments,
                 request,

@@ -155,7 +155,7 @@ def _finik_payment_url(settings: Any, plan: str) -> str:
     return ""
 
 
-def _uses_dynamic_finik(settings: Any, plan: str) -> bool:
+def _uses_xpay_checkout(settings: Any, plan: str) -> bool:
     # A shared QR cannot identify the paying Telegram account. Whenever the
     # acquiring API is configured, create a request-bound checkout so its
     # signed webhook can grant access automatically. Static links remain the
@@ -163,7 +163,7 @@ def _uses_dynamic_finik(settings: Any, plan: str) -> bool:
     return plan in OFFERED_CONTACT_PLANS and settings.xpay_auto_enabled
 
 
-async def _finik_checkout_url(settings, payments, payment_request, *, apartment_id, plan):
+async def _xpay_checkout_url(settings, payments, payment_request, *, apartment_id, plan):
     """Create a five-minute XPAY checkout for the existing payment request."""
     from app.xpay import create_checkout
     if plan not in OFFERED_CONTACT_PLANS:
@@ -1435,7 +1435,6 @@ async def health() -> JSONResponse:
             "status": "ok",
             "hosted_rental_feed": hosted_feed,
             "bot": "running" if settings.run_bot else "disabled",
-            "finik_auto_payment": "ready" if settings.xpay_auto_enabled else "disabled",
             "xpay_auto_payment": "ready" if settings.xpay_auto_enabled else "disabled",
             "payment_access_mode": (
                 "automatic" if settings.xpay_auto_enabled else "manual"
@@ -1789,7 +1788,7 @@ async def miniapp_prepare_payment(payload: MiniAppRequest) -> dict[str, Any]:
     if (
         plan == LIFETIME_PLAN
         and not _finik_payment_url(settings, plan)
-        and not _uses_dynamic_finik(settings, plan)
+        and not _uses_xpay_checkout(settings, plan)
     ):
         raise HTTPException(status_code=503, detail="Бессрочный тариф временно недоступен.")
     result = await _miniapp_contact_status(runtime, user.id, apartment_id, payload.plan)
@@ -1805,7 +1804,7 @@ async def miniapp_prepare_payment(payload: MiniAppRequest) -> dict[str, Any]:
             return _miniapp_result_payload(await _miniapp_contact_status(runtime, user.id, apartment_id, plan))
         if getattr(submission.request, "plan", plan) != plan:
             return _miniapp_result_payload(await _miniapp_contact_status(runtime, user.id, apartment_id, plan))
-        url = await _finik_checkout_url(settings, payments, submission.request,
+        url = await _xpay_checkout_url(settings, payments, submission.request,
                                         apartment_id=apartment_id, plan=plan)
         prepared = await payments.get_request(submission.request.id)
     except LookupError as exc:
@@ -1813,7 +1812,7 @@ async def miniapp_prepare_payment(payload: MiniAppRequest) -> dict[str, Any]:
     except Exception as exc:
         logger.exception("Could not prepare XPAY checkout")
         raise HTTPException(status_code=503, detail="Не удалось подготовить оплату. Попробуйте ещё раз.") from exc
-    created = prepared.created_at if _uses_dynamic_finik(settings, plan) else datetime.now(UTC)
+    created = prepared.created_at if _uses_xpay_checkout(settings, plan) else datetime.now(UTC)
     if created.tzinfo is None:
         created = created.replace(tzinfo=UTC)
     return {"payment_url": url, "expires_at_ms": int(created.timestamp() * 1000) + 300_000}
@@ -1848,13 +1847,13 @@ async def miniapp_start_payment(
     if (
         plan == LIFETIME_PLAN
         and not _finik_payment_url(settings, plan)
-        and not _uses_dynamic_finik(settings, plan)
+        and not _uses_xpay_checkout(settings, plan)
     ):
         raise HTTPException(status_code=503, detail="Бессрочный тариф временно недоступен.")
     payment_url = (
-        "" if _uses_dynamic_finik(settings, plan) else _finik_payment_url(settings, plan)
+        "" if _uses_xpay_checkout(settings, plan) else _finik_payment_url(settings, plan)
     )
-    if not payment_url and not _uses_dynamic_finik(settings, plan):
+    if not payment_url and not _uses_xpay_checkout(settings, plan):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Этот тариф временно недоступен.",
@@ -1880,7 +1879,7 @@ async def miniapp_start_payment(
         return _miniapp_result_payload(await _miniapp_contact_status(runtime, user.id, apartment_id, plan))
     if payment_request is not None and not payment_url:
         try:
-            payment_url = await _finik_checkout_url(
+            payment_url = await _xpay_checkout_url(
                 settings,
                 runtime.workflow_data["payments"],
                 payment_request,
@@ -1908,7 +1907,7 @@ async def miniapp_start_payment(
                               plan=plan, amount=plan_price(plan))
     response["payment_url"] = payment_url
     response["price"] = plan_price(response.get("plan") or plan)
-    response["automatic_payment"] = _uses_dynamic_finik(settings, plan)
+    response["automatic_payment"] = _uses_xpay_checkout(settings, plan)
     response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
     response["monthly_available"] = False
     background_tasks.add_task(

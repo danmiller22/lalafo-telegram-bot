@@ -666,8 +666,8 @@ def test_personal_checkout_takes_priority_when_finik_api_is_configured(
     settings = get_settings()
 
     assert settings.xpay_auto_enabled
-    assert web._uses_dynamic_finik(settings, WEEKLY_PLAN)
-    assert not web._uses_dynamic_finik(settings, MONTH_PLAN)
+    assert web._uses_xpay_checkout(settings, WEEKLY_PLAN)
+    assert not web._uses_xpay_checkout(settings, MONTH_PLAN)
     assert web._finik_payment_url(settings, WEEKLY_PLAN) == ""
     assert web._finik_payment_url(settings, MONTH_PLAN) == ""
 
@@ -732,7 +732,7 @@ async def test_miniapp_starts_a_checkout_bound_to_the_selected_apartment(
         SimpleNamespace(workflow_data={"service": service, "payments": payments, "terms_consents": SimpleNamespace(accept=AsyncMock())}),
     )
     checkout = AsyncMock(return_value="https://qr.finik.kg/request-73")
-    monkeypatch.setattr(web, "_finik_checkout_url", checkout)
+    monkeypatch.setattr(web, "_xpay_checkout_url", checkout)
     signer = TokenSigner(callback_secret)
     transport = httpx.ASGITransport(app=web.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -795,7 +795,7 @@ async def test_miniapp_uses_personal_checkout_when_finik_api_is_ready(
         SimpleNamespace(workflow_data={"service": service, "payments": SimpleNamespace(), "terms_consents": SimpleNamespace(accept=AsyncMock())}),
     )
     checkout = AsyncMock(return_value="https://qr.finik.kg/request-73")
-    monkeypatch.setattr(web, "_finik_checkout_url", checkout)
+    monkeypatch.setattr(web, "_xpay_checkout_url", checkout)
     signer = TokenSigner(callback_secret)
     transport = httpx.ASGITransport(app=web.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -978,9 +978,9 @@ async def test_old_payment_redirect_opens_current_miniapp_tariff(
 async def test_retired_monthly_checkout_cannot_create_new_invoices():
     from app.config import Settings
     settings = Settings(_env_file=None, lifetime_finik_payment_url="https://qr.finik.kg/e0c9972e-0f05-4dc3-99fd-96ec1debea1f?type=t", finik_api_key="configured", finik_account_id="configured", finik_private_key_pem="configured")
-    assert not web._uses_dynamic_finik(settings, MONTH_PLAN)
+    assert not web._uses_xpay_checkout(settings, MONTH_PLAN)
     with pytest.raises(ValueError, match="Unsupported payment plan"):
-        await web._finik_checkout_url(settings, object(), object(), apartment_id=42, plan=MONTH_PLAN)
+        await web._xpay_checkout_url(settings, object(), object(), apartment_id=42, plan=MONTH_PLAN)
 
 
 @pytest.mark.asyncio

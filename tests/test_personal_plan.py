@@ -129,7 +129,7 @@ async def test_lifetime_customer_retains_access_without_new_checkout(repositorie
     user = SimpleNamespace(id=123, username=None, first_name="Test")
     monkeypatch.setattr(web, "_miniapp_context", lambda payload: (Settings(), runtime, user, apartment.id))
     checkout = AsyncMock()
-    monkeypatch.setattr(web, "_finik_checkout_url", checkout)
+    monkeypatch.setattr(web, "_xpay_checkout_url", checkout)
     payload = web.MiniAppRequest(init_data="test", start_param="test", plan="week")
     started = await web.miniapp_start_payment(payload, BackgroundTasks())
     assert started["status"] == "approved" and started["plan"] == "lifetime"
@@ -169,7 +169,7 @@ async def test_legacy_personal_access_is_retained_without_new_checkout(repositor
     monkeypatch.setattr(web, '_miniapp_context', lambda payload:(settings,runtime,user,apartment.id))
     monkeypatch.setattr(web, 'get_settings', lambda:settings)
     checkout = AsyncMock(return_value='https://pay.xpay.kg/personal')
-    monkeypatch.setattr(web, '_finik_checkout_url', checkout)
+    monkeypatch.setattr(web, '_xpay_checkout_url', checkout)
     payload = web.MiniAppRequest(init_data='test', start_param='test', plan='personal')
     result = await web.miniapp_session(payload, BackgroundTasks())
     assert result['status'] == 'unpaid' and result['plan'] == 'personal'

@@ -24,7 +24,7 @@ async def test_bot_weekly_uses_request_bound_finik_despite_shared_qr(repositorie
         from_user=SimpleNamespace(id=123, username="buyer", first_name="Buyer"),
         answer=AsyncMock(), message=SimpleNamespace(edit_text=AsyncMock()))
     checkout = AsyncMock(return_value="https://qr.finik.kg/customer-bound")
-    monkeypatch.setattr(web, "_finik_checkout_url", checkout)
+    monkeypatch.setattr(web, "_xpay_checkout_url", checkout)
     await plan_handler(callback, service, signer, settings, object())
     checkout.assert_awaited_once()
     assert checkout.await_args.kwargs["plan"] == "weekly_7d"

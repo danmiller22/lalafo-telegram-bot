@@ -231,8 +231,8 @@ async def plan_handler(
         return
     if not payment_url:
         try:
-            from app.web import _finik_checkout_url
-            payment_url = await _finik_checkout_url(
+            from app.web import _xpay_checkout_url
+            payment_url = await _xpay_checkout_url(
                 settings, service.payments, submission.request,
                 apartment_id=apartment_id, plan=plan,
             )
