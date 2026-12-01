@@ -1,0 +1,21 @@
+name: Enroll requested December apartment repeats
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: enroll-requested-december-apartments
+jobs:
+  enroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      LALAFO_PROXY_URL: ${{ secrets.LALAFO_PROXY_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m tools.enroll_public_three_hour

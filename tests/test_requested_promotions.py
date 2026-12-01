@@ -194,3 +194,28 @@ async def test_fresh_stock_cannot_consume_reserved_repeat_slots(repositories):
         session.add(ApartmentInventoryQueue(apartment_id=fresh.id, scheduled_at=START, window_key='ordinary', sequence=1, status='queued'))
     assert (await work(sessions, START+timedelta(hours=4)))[1] == 1
     assert await InventoryRepository(sessions).claim_due(now=START+timedelta(hours=4)) is None
+
+
+@pytest.mark.asyncio
+async def test_explicit_three_hour_schedule_survives_the_first_day(repositories):
+    from app.models import LalafoAutoReplyMeta
+    from app.promotions import THREE_HOUR_REPEAT_PREFIX, register_requested
+
+    apartments, _, sessions = repositories
+    selected = await apartments.upsert_discovered(make_ad(lalafo_id=118637604))
+    regular = await apartments.upsert_discovered(make_ad(lalafo_id=990011))
+    for ad in (selected, regular):
+        await apartments.mark_published(ad.id, chat_id=1, message_id=ad.id, acknowledged_at=START)
+    async with sessions.begin() as session:
+        for ad in (selected, regular):
+            await register_requested(session, ad, now=START)
+        session.add(LalafoAutoReplyMeta(
+            key=THREE_HOUR_REPEAT_PREFIX + str(selected.id), value=str(selected.lalafo_id)
+        ))
+    assert (await work(sessions, START + timedelta(hours=2, minutes=59)))[0] == []
+    assert [ad.id for _, ad in (await work(sessions, START + timedelta(hours=3)))[0]] == [selected.id]
+    tomorrow = START + timedelta(days=1)
+    async with sessions() as session:
+        due, _ = await promotion_work(session, now=tomorrow, day_start=tomorrow,
+                                      day_end=tomorrow + timedelta(hours=21))
+    assert [ad.id for _, ad in due] == [selected.id]
