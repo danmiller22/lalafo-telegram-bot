@@ -8,6 +8,8 @@ from app.models import Apartment, ApartmentInventoryQueue, LalafoAutoReplyMeta, 
 
 DAILY_REQUESTED_CARD_LIMIT = 2
 REQUESTED_CARD_GAP = timedelta(hours=12)
+THREE_HOUR_REPEAT_PREFIX = 'requested_3h:'
+THREE_HOUR_REPEAT_GAP = timedelta(hours=3)
 REQUESTED_WINDOW_PREFIX = 'requested-card:'
 EXTERNAL_REPEAT_RECEIPT_PREFIX = 'external_2h:'
 
@@ -109,12 +111,23 @@ async def register_requested(session, apartment, *, now):
     await session.flush()
 
 
+async def requested_repeat_gap(sessions, apartment_id):
+    async with sessions() as session:
+        marker = await session.get(LalafoAutoReplyMeta, THREE_HOUR_REPEAT_PREFIX + str(apartment_id))
+    return THREE_HOUR_REPEAT_GAP if marker else REQUESTED_CARD_GAP
+
+
 async def promotion_work(session, *, now, day_start, day_end):
     """Return due work and reserve future feasible repeats inside today's quota."""
     from app.managed_cards import managed_bindings
     bindings = await managed_bindings(session)
     continuous_ids = [key for key, value in bindings.items()
                       if value.get('repeat_every_hours') == 3 and value.get('repeat_while_active') is True]
+    repeat_keys = await session.scalars(select(LalafoAutoReplyMeta.key).where(
+        LalafoAutoReplyMeta.key.startswith(THREE_HOUR_REPEAT_PREFIX, autoescape=True)
+    ))
+    public_repeat_ids = {int(key.removeprefix(THREE_HOUR_REPEAT_PREFIX)) for key in repeat_keys}
+    continuous_ids.extend(public_repeat_ids)
     rows = list((await session.execute(select(RequestedCardPromotion, Apartment).join(
         Apartment, Apartment.id == RequestedCardPromotion.apartment_id,
     ).where(or_(RequestedCardPromotion.enabled.is_(True),
@@ -144,13 +157,15 @@ async def promotion_work(session, *, now, day_start, day_end):
         recent, count, campaign_count = stats.get(apartment.id, (None, 0, 0))
         latest = max([utc(v) for v in (recent, apartment.published_at) if v is not None], default=utc(promotion.requested_at))
         three_hour = bindings.get(apartment.id, {}).get('repeat_every_hours') == 3
-        limit = DAILY_REQUESTED_CARD_LIMIT
-        gap = REQUESTED_CARD_GAP
+        public_three_hour = apartment.id in public_repeat_ids
+        limit = 7 if public_three_hour else DAILY_REQUESTED_CARD_LIMIT
+        gap = THREE_HOUR_REPEAT_GAP if public_three_hour else REQUESTED_CARD_GAP
         continuous = apartment.id in continuous_ids
         remaining = max(0, limit - count if continuous else min(limit - count, limit - campaign_count))
         # A new explicit batch includes one immediate send, then the normal gap.
         immediate = three_hour and campaign_count == 0 and latest < utc(promotion.requested_at)
-        next_send = now if immediate else max(now, latest + gap)
+        never_posted = public_three_hour and recent is None and apartment.published_at is None
+        next_send = now if immediate or never_posted else max(now, latest + gap)
         end = day_end if continuous else min(day_end, utc(promotion.expires_at))
         possible = 0
         cursor = next_send
@@ -185,7 +200,7 @@ async def queue_due_promotions(session, *, now, day_start, day_end, managed_ids=
         row = await session.scalar(select(ApartmentInventoryQueue).where(
             ApartmentInventoryQueue.apartment_id == apartment.id))
         if row is not None:
-            if row.status == 'publishing' or (row.status == 'queued' and row.last_error and utc(row.scheduled_at) > now):
+            if row.status in {'publishing', 'uncertain'} or (row.status == 'queued' and row.last_error and utc(row.scheduled_at) > now):
                 continue
             if row.last_error == 'watermarked_photos':
                 continue
