@@ -93,7 +93,7 @@ async def test_weekly_checkout_recovery_uses_current_tariff_once(repositories,mo
     async with sessions.begin() as session:
         await session.execute(update(PaymentRequest).where(PaymentRequest.id==req.id).values(
             created_at=datetime.now(timezone.utc)-timedelta(minutes=8)))
-    monkeypatch.setattr('app.web._finik_checkout_url',AsyncMock(return_value='https://pay.xpay.kg/test'))
+    monkeypatch.setattr('app.web._xpay_checkout_url',AsyncMock(return_value='https://pay.xpay.kg/test'))
     bot=SimpleNamespace(send_message=AsyncMock())
     runtime=SimpleNamespace(bot=bot,workflow_data={'payments':payments,'settings':Settings(),
                 'signer':TokenSigner('recovery-current-weekly-key')})

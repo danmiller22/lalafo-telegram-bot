@@ -150,9 +150,9 @@ async def payment_review_callback(
     if not _is_admin(callback.from_user.id, settings):
         await callback.answer("Недостаточно прав.", show_alert=True)
         return
-    if settings.finik_auto_enabled:
+    if settings.xpay_auto_enabled:
         await callback.answer(
-            "Ручная выдача отключена: доступ выдаёт подтверждённый webhook Finik.",
+            "Ручная выдача отключена: доступ выдаёт подтверждение оплаты от XPAY.",
             show_alert=True,
         )
         if callback.message is not None:

@@ -214,7 +214,7 @@ async def test_paid_button_acknowledges_persisted_claim_before_slow_admin_notifi
 
 @pytest.mark.asyncio
 async def test_unavailable_checkout_does_not_suppress_valid_sibling_reminder(repositories, service, monkeypatch):
-    monkeypatch.setattr("app.web._finik_checkout_url", AsyncMock(return_value="https://qr.finik.kg/request-bound"))
+    monkeypatch.setattr("app.web._xpay_checkout_url", AsyncMock(return_value="https://qr.finik.kg/request-bound"))
     apartments, payments, sessions = repositories
     first = await apartments.upsert_discovered(make_ad(lalafo_id=15151))
     second = await apartments.upsert_discovered(make_ad(lalafo_id=15152))
@@ -271,7 +271,7 @@ async def test_notifications_scan_skips_already_notified_pending_rows(repositori
 async def test_abandoned_checkout_gets_one_recovery_message_per_customer(
     repositories, service, monkeypatch
 ):
-    monkeypatch.setattr("app.web._finik_checkout_url", AsyncMock(return_value="https://qr.finik.kg/request-bound"))
+    monkeypatch.setattr("app.web._xpay_checkout_url", AsyncMock(return_value="https://qr.finik.kg/request-bound"))
     apartments, payments, sessions = repositories
     first = await apartments.upsert_discovered(make_ad(lalafo_id=13131))
     second = await apartments.upsert_discovered(make_ad(lalafo_id=13132))
