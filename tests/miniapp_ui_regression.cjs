@@ -381,5 +381,16 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   }, true, {location:{search:'?tgWebAppData=test&tgWebAppStartParam=personal_signed-token',hash:''}});
   await new Promise(setImmediate);
   assert.equal(paywall.node('pay-weekly').attributes['aria-pressed'], 'true');
+  let retrySessionCalls = 0;
+  const retry = setup(null, async () => {
+    if (++retrySessionCalls === 1) return {ok:false, status:503, json:async () => ({detail:'Ошибка сервиса'})};
+    return response({status:'unpaid', plan:'weekly_7d', automatic_payment:true});
+  }, true);
+  await new Promise(setImmediate);
+  assert.equal(retrySessionCalls, 1);
+  assert.equal(retry.node('retry-session').hidden, false);
+  await retry.node('retry-session').onclick();
+  assert.equal(retry.node('retry-session').hidden, true);
+  assert.equal(retry.node('pay-now').disabled, false);
   console.log('Mini App UI regression checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
