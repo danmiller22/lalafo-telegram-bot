@@ -124,6 +124,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <h1 id="title">Контакты квартир</h1>
   <p id="intro" class="intro">Выберите тариф</p>
   <div id="status" class="status hidden" role="status" aria-live="polite"></div>
+  <button id="retry-session" class="secondary hidden">Повторить загрузку оплаты</button>
   <a id="other-apartments" class="button secondary hidden" href="https://t.me/rentifykg">Смотреть актуальные квартиры</a>
   <div id="tariff-description">
     <button id="pay-weekly" class="tariff-button" aria-pressed="true"{'' if payment_urls else ' disabled'}>
@@ -350,6 +351,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   async function load() {{
     if (sessionLoading || sessionReady || accessApproved) return;
     sessionLoading = true;
+    show("retry-session", false);
     try {{
       await prepareTelegramContext();
       if (!initData || !startParam) {{
@@ -367,7 +369,10 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     }}
     catch (error) {{
       if (error.status === 404) render({{status: "unavailable"}});
-      else message(error.message);
+      else {{
+        message(error.message);
+        show("retry-session", true);
+      }}
     }}
     finally {{ sessionLoading = false; }}
   }}
@@ -412,7 +417,12 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       const targetUrl = data.payment_url || readyUrl;
       if (!targetUrl) throw new Error("Не удалось открыть оплату. Попробуйте ещё раз.");
       const current = telegramContext();
-      if (current) current.openLink(targetUrl); else location.href = targetUrl;
+      if (current && typeof current.openLink === "function") {{
+        try {{ current.openLink(targetUrl); }}
+        catch (_) {{ location.href = targetUrl; }}
+      }} else {{
+        location.href = targetUrl;
+      }}
     }} catch (error) {{
       message(error.message);
       // The server may have saved the checkout before the response was lost.
@@ -535,6 +545,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   }}
   el("pay-weekly").onclick = () => selectPlan("weekly_7d");
   el("pay-lifetime").onclick = () => selectPlan("lifetime");
+  el("retry-session").onclick = load;
   el("pay-now").onclick = () => startPayment(selectedPlan, "pay-now");
   // XPAY links expire after five minutes. Revalidate with the server on every
   // reopen: WebView timers may have been suspended while the bank app was open,
