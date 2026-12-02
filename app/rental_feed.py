@@ -104,10 +104,13 @@ async def refill(runtime):
                         return ad if ad.photo_urls and _valid(ad,settings)[0] and ad.seller_type in {'owner','realtor'} else None
                 async with asyncio.timeout(360):
                     # Alternate page depths durably; repeated IDs are cached in DB.
-                    page=page_start
-                    for route in (*CENTRAL_FRESH_ROUTES, *INVENTORY_SEARCH_URLS):
-                        # Keep fresh first-page stock visible while scanning older pages.
-                        raw_page=await source.search(route,1 if route in CENTRAL_FRESH_ROUTES or route == INVENTORY_SEARCH_URLS[0] else page)
+                    search_plan = [(route, 1) for route in CENTRAL_FRESH_ROUTES]
+                    if queued < 20:
+                        search_plan.extend((route, 2) for route in CENTRAL_FRESH_ROUTES)
+                    search_plan.extend((route, 1 if index == 0 else page_start)
+                                       for index, route in enumerate(INVENTORY_SEARCH_URLS))
+                    for route, page in search_plan:
+                        raw_page = await source.search(route, page)
                         if not isinstance(raw_page.get('items'),list):raise ValueError('InvalidSearchFeed')
                         pages+=1
                         raw_items=[]

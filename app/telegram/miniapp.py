@@ -85,6 +85,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     h1 {{ text-align: center; font-size: 32px; line-height: 1.15; letter-spacing: -.8px; margin: 0 0 10px; }}
     h1, .brand, .plan-heading, .plan-price, #pay-now {{ font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }}
     .intro {{ text-align: center; font-size: 16px; color: #4f5d75; line-height: 1.45; margin: 0 auto 28px; max-width: 350px; }}
+    .listing-preview {{ margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: #edf2fc; color: #263a62; text-align: center; font-size: 14px; }}
     .checkout {{ border: 1px solid #ddd; border-radius: 14px; padding: 18px; margin: 18px 0; }}
     button, .button {{ display: block; width: 100%; min-height: 50px; border: 0; border-radius: 16px; padding: 14px; font: inherit; font-size: 19px; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; touch-action: manipulation; }}
     .primary {{ background: var(--accent); color: #fff; }}
@@ -126,6 +127,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <div id="status" class="status hidden" role="status" aria-live="polite"></div>
   <button id="retry-session" class="secondary hidden">Повторить загрузку оплаты</button>
   <a id="other-apartments" class="button secondary hidden" href="https://t.me/rentifykg">Смотреть актуальные квартиры</a>
+  <p id="listing-preview" class="listing-preview hidden"></p>
   <div id="tariff-description">
     <button id="pay-weekly" class="tariff-button" aria-pressed="true"{'' if payment_urls else ' disabled'}>
       <span class="plan-marker" aria-hidden="true"></span>
@@ -290,6 +292,12 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     show("apartment", approved);
     show("phone", approved);
     const canPay = !approved && !waiting && !apartmentUnavailable;
+    if (data.listing_preview) {{
+      const listing = data.listing_preview;
+      el("listing-preview").textContent = [listing.district, `${{Number(listing.price).toLocaleString("ru-RU")}} сом/мес.`]
+        .filter(Boolean).join(" · ");
+    }}
+    show("listing-preview", canPay && Boolean(el("listing-preview").textContent));
     show("tariff-description", canPay);
     show("access-benefits", canPay);
     show("checkout", waiting);

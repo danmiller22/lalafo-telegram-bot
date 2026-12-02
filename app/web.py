@@ -1678,6 +1678,12 @@ async def miniapp_session(payload: MiniAppRequest, background_tasks: BackgroundT
             detail="Квартира больше недоступна.",
         )
     response = _miniapp_result_payload(result)
+    if result.status != "approved" and getattr(result.apartment, "price", None) is not None:
+        apartment = result.apartment
+        response["listing_preview"] = {
+            "district": getattr(apartment, "district", None) or "",
+            "price": apartment.price,
+        }
     response["automatic_payment"] = bool(
         getattr(settings, "xpay_auto_enabled", False)
     )
