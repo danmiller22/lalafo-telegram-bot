@@ -17,6 +17,18 @@ from scripts.publish_inventory import _valid
 logger=logging.getLogger(__name__)
 
 
+# Refresh the cheapest offers from named central districts before deeper scans.
+# Mixed routes allow realtor backfill under the scheduler's existing ranking.
+CENTRAL_FRESH_ROUTES = tuple(
+    url.replace('/owner?', '?').replace('price[to]=45000', 'price[to]=40000')
+    for url in INVENTORY_SEARCH_URLS
+    if any(f'/{district}/owner?' in url for district in (
+        'filarmoniya', 'bishkek-park-trc', 'mossovet', 'tsum',
+        'dordoi-plaza-shopping-center', 'zolotoj-kvadrat', 'manasabokonbaeva',
+    ))
+)
+
+
 async def claim_cycle(sessions,key,*,interval=timedelta(minutes=10),lease=timedelta(minutes=8),version=None):
     now=datetime.now(timezone.utc)
     async with sessions.begin() as session:
@@ -93,9 +105,9 @@ async def refill(runtime):
                 async with asyncio.timeout(360):
                     # Alternate page depths durably; repeated IDs are cached in DB.
                     page=page_start
-                    for route in INVENTORY_SEARCH_URLS:
+                    for route in (*CENTRAL_FRESH_ROUTES, *INVENTORY_SEARCH_URLS):
                         # Keep fresh first-page stock visible while scanning older pages.
-                        raw_page=await source.search(route,1 if pages==0 else page)
+                        raw_page=await source.search(route,1 if route in CENTRAL_FRESH_ROUTES or route == INVENTORY_SEARCH_URLS[0] else page)
                         if not isinstance(raw_page.get('items'),list):raise ValueError('InvalidSearchFeed')
                         pages+=1
                         raw_items=[]
