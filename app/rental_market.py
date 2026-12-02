@@ -5,6 +5,7 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, text
+from app.listing_policy import RENT_MAX_PRICE
 from app.models import Apartment, RentalFeedState
 from app.state import normalized_district, ListingIndex
 from app.lalafo.exclusions import is_excluded_contact, is_excluded_agency, is_permanently_excluded
@@ -29,13 +30,13 @@ async def daily_medians(session, *, now=None):
     if session.bind.dialect.name == 'postgresql':
         await session.execute(text('SELECT pg_advisory_xact_lock(731290514)'))
     state = await session.get(RentalFeedState, 'district_medians')
-    if state and state.value.get('day') == day:
+    if state and state.value.get('day') == day and state.value.get('rent_max_price') == RENT_MAX_PRICE:
         return state.value['medians']
     rows = list((await session.scalars(select(Apartment).where(
         Apartment.lalafo_id > 0, Apartment.active.is_(True),
         Apartment.availability_status != 'unavailable',
         Apartment.last_seen_at >= now - timedelta(days=30),
-        Apartment.rooms.in_(['studio', '1']), Apartment.price.between(25000, 45000),
+        Apartment.rooms.in_(['studio', '1']), Apartment.price.between(25000, RENT_MAX_PRICE),
     ).order_by(Apartment.last_seen_at.desc()))).all())
     groups = defaultdict(list)
     unique = []
@@ -50,7 +51,7 @@ async def daily_medians(session, *, now=None):
         if row.district:
             groups[market_key(row.rooms, row.district)].append(row.price)
     medians = {key: median(prices) for key, prices in groups.items() if len(prices) >= 5}
-    value = {'day': day, 'updated_at': now.isoformat(), 'sample_count': len(unique),
+    value = {'day': day, 'rent_max_price': RENT_MAX_PRICE, 'updated_at': now.isoformat(), 'sample_count': len(unique),
              'medians': medians, 'minimum_samples': 5, 'lookback_days': 30,
              'scope': 'eligible_observed_lalafo_inventory'}
     if state:

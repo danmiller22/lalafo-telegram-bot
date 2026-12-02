@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from app.bot.main import BotRuntime, configure_bot_profile, create_runtime
 from app.availability import MAX_LISTING_AGE_DAYS
 from app.config import INVENTORY_SEARCH_URLS, get_settings
+from app.listing_policy import RENT_MAX_PRICE
 from app.inventory import ALLOWED_ROOMS, MAX_PUBLICATIONS_PER_DAY, PUBLICATION_SPACING_MINUTES
 from app.lalafo.auto_reply import LalafoAutoResponder
 from app.lalafo.models import LalafoAd
@@ -1478,7 +1479,7 @@ async def health() -> JSONResponse:
             ),
             "lalafo_auto_reply": auto_reply,
             "publication_policy": {
-                "daily_target": MAX_PUBLICATIONS_PER_DAY, "start": "05:00", "end": "02:00",
+                "daily_target": MAX_PUBLICATIONS_PER_DAY, "max_rent_price": RENT_MAX_PRICE, "start": "05:00", "end": "02:00",
                 "timezone": "Asia/Bishkek", "spacing_minutes": PUBLICATION_SPACING_MINUTES, "watermark_check": False,
                 "repeat_after_hours": 72, "allowed_sources": ["lalafo.kg"],
                 "feed_runner": "koyeb", "minimum_reserve": 20,

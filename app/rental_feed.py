@@ -6,6 +6,7 @@ import httpx
 
 from sqlalchemy import select,text,func
 from app.config import INVENTORY_SEARCH_URLS
+from app.listing_policy import RENT_MAX_PRICE
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState
 from app.inventory import InventoryRepository,as_utc,discovery_period_start,publication_window_open
 from app.lalafo.public_feed import PublicFeed,parsed_public_ad
@@ -20,7 +21,7 @@ logger=logging.getLogger(__name__)
 # Refresh the cheapest offers from named central districts before deeper scans.
 # Mixed routes allow realtor backfill under the scheduler's existing ranking.
 CENTRAL_FRESH_ROUTES = tuple(
-    url.replace('/owner?', '?').replace('price[to]=45000', 'price[to]=40000')
+    url.replace('/owner?', '?')
     for url in INVENTORY_SEARCH_URLS
     if any(f'/{district}/owner?' in url for district in (
         'filarmoniya', 'bishkek-park-trc', 'mossovet', 'tsum',
@@ -119,7 +120,7 @@ async def refill(runtime):
                             if source_id<=0 or source_id in seen:continue
                             seen.add(source_id)
                             price=int(raw.get('price') or 0)
-                            if not 25000<=price<=45000:continue
+                            if not 25000<=price<=RENT_MAX_PRICE:continue
                             raw_items.append(raw)
                         for ad in await asyncio.gather(*(read(raw) for raw in raw_items)):
                             if ad is None or ListingIndex(accepted).contains(ad):continue

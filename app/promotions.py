@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import String, case, cast, func, literal, or_, select, union_all
 
+from app.listing_policy import RENT_MAX_PRICE
 from app.telegram.formatting import is_supported_source
 from app.models import Apartment, ApartmentInventoryQueue, LalafoAutoReplyMeta, RequestedCardPromotion, RequestedCardPublication
 
@@ -131,7 +132,7 @@ async def promotion_work(session, *, now, day_start, day_end):
     rows = list((await session.execute(select(RequestedCardPromotion, Apartment).join(
         Apartment, Apartment.id == RequestedCardPromotion.apartment_id,
     ).where(or_(RequestedCardPromotion.enabled.is_(True),
-                RequestedCardPromotion.apartment_id.in_(bindings)), Apartment.active.is_(True),
+                RequestedCardPromotion.apartment_id.in_(bindings)), Apartment.active.is_(True), Apartment.price <= RENT_MAX_PRICE,
             or_(RequestedCardPromotion.expires_at > now,
                 RequestedCardPromotion.apartment_id.in_(continuous_ids)),
     ))).all())

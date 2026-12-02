@@ -1010,6 +1010,15 @@ class InventoryRepository:
                 )
                 .values(status="queued", claimed_at=None, last_error="stale_claim")
             )
+            over_budget_ids = select(Apartment.id).where(Apartment.price > OWNER_MAX_PRICE)
+            await session.execute(
+                update(ApartmentInventoryQueue)
+                .where(
+                    ApartmentInventoryQueue.status == "queued",
+                    ApartmentInventoryQueue.apartment_id.in_(over_budget_ids),
+                )
+                .values(status="skipped", last_error="over_price_ceiling")
+            )
             non_owner_ids = select(Apartment.id).where(~_allowed_seller_filter())
             await session.execute(
                 update(ApartmentInventoryQueue)
