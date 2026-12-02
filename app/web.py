@@ -138,7 +138,7 @@ class MiniAppRequest(BaseModel):
 
 
 class MiniAppEvent(MiniAppRequest):
-    event: Literal["tariff_selected", "share_clicked", "checkout_error"]
+    event: Literal["tariff_selected", "share_clicked", "checkout_error", "checkout_clicked"]
 
 
 class LalafoRelayRequest(BaseModel):

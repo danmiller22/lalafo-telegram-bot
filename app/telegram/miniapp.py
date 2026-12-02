@@ -110,6 +110,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     #pay-now {{ margin-top: 16px; min-height: 54px; font-size: 19px; box-shadow: 0 4px 12px #2455ce26; }}
     #pay-now:active:not(:disabled) {{ background: #1f46a7; }}
     .agreement-caption {{ text-align: center; font-size: 13px; font-weight: 400; color: #54627a; line-height: 1.5; margin: 14px 10px 0; }}
+    .agreement-caption input {{ width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--accent); }}
     .terms-link {{ color: var(--accent); text-underline-offset: 2px; }}
     .agreement-dialog {{ width: min(92vw, 460px); max-height: 82vh; border: 1px solid #879b9260; border-radius: 16px; padding: 20px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #172b24); }}
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
@@ -146,7 +147,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   </section>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
   <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплатить {WEEK_PRICE} сом</button>
-  <p id="agreement-caption" class="agreement-caption">Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
+  <p id="agreement-caption" class="agreement-caption"><input id="agreement-check" type="checkbox" checked aria-label="Согласие с пользовательским договором"> Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
   <section id="checkout" class="checkout hidden">
     <button id="access" class="primary hidden">Я оплатил(а)</button>
     <button id="reopen-payment" class="secondary hidden" style="margin-top:10px">Открыть оплату ещё раз</button>
@@ -389,7 +390,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (!offeredPlans.includes(plan)) return;
     telegramContext();
     selectedPlan = plan;
-    track("tariff_selected");
+    track("checkout_clicked");
     tariffsView = false;
     paymentExpected = true;
     const navigation = ++navigationVersion;
@@ -554,7 +555,13 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   el("pay-weekly").onclick = () => selectPlan("weekly_7d");
   el("pay-lifetime").onclick = () => selectPlan("lifetime");
   el("retry-session").onclick = load;
-  el("pay-now").onclick = () => startPayment(selectedPlan, "pay-now");
+  el("pay-now").onclick = () => {{
+    if (!el("agreement-check").checked) {{
+      message("Для оплаты подтвердите согласие с пользовательским договором.");
+      return;
+    }}
+    return startPayment(selectedPlan, "pay-now");
+  }};
   // XPAY links expire after five minutes. Revalidate with the server on every
   // reopen: WebView timers may have been suspended while the bank app was open,
   // and a payment may already have completed in another tab.

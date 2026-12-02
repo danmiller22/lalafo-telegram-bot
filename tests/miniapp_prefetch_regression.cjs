@@ -15,7 +15,7 @@ function setup(fetchImpl) {
     disabled: /\sdisabled(?:\s|>)/.test(markup(id)),
     classList: {toggle(name, hidden) { if (name === 'hidden') nodes[id].hidden = hidden; }, contains() { return nodes[id].hidden; }},
     attributes: {}, setAttribute(key, value) { this.attributes[key] = value; },
-    checked: false, click() {}, open: false, listeners: {},
+    checked: /\schecked(?:\s|>)/.test(markup(id)), click() {}, open: false, listeners: {},
     addEventListener(event, fn) { this.listeners[event] = fn; },
     showModal() { this.open = true; }, close() { this.open = false; },
     textContent: '', replaceChildren() {}, appendChild() {},

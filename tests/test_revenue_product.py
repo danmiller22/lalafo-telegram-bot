@@ -16,7 +16,7 @@ from tests.helpers import make_ad
 
 def test_product_has_consistent_offer_and_no_new_personal_matching():
     assert len(BOT_DESCRIPTION)<=512 and len(BOT_SHORT_DESCRIPTION)<=120
-    assert all(term in BOT_DESCRIPTION for term in ['не риелторы','ИИ','ошибаться','собственников','499'])
+    assert BOT_DESCRIPTION == 'Rentify — сервис по подбору квартир.'
     keys=[b for r in main_menu_keyboard('https://t.me/arenda312bot').inline_keyboard for b in r]
     assert not any((b.callback_data or '').startswith('matching:') for b in keys)
     html=mini_app_html()
