@@ -25,8 +25,7 @@ async def test_bot_profile_removes_command_menu():
     bot.set_my_name.assert_awaited_once_with(name="Rentify")
 
     bot.delete_my_commands.assert_awaited_once_with()
-    assert "не риелторы" in bot.set_my_description.await_args.kwargs["description"]
-    assert "ошибаться" in bot.set_my_description.await_args.kwargs["description"]
+    assert bot.set_my_description.await_args.kwargs["description"] == "Rentify — сервис по подбору квартир."
 
 
 @pytest.mark.asyncio

@@ -105,7 +105,7 @@ def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
     assert "openTelegramLink" in html
     assert "/miniapp/api/access" in html
     assert "/miniapp/api/consent" not in html
-    assert 'type="checkbox"' not in html
+    assert 'id="agreement-check" type="checkbox" checked' in html
     assert '<dialog id="agreement"' in html
     assert "искусственного интеллекта" in html
     assert "Риелторы и другие лица могут выдавать себя за хозяев" in html

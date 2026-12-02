@@ -17,7 +17,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
       contains() { return nodes[id].hidden; },
     },
     attributes: {}, setAttribute(key, value) { this.attributes[key] = value; },
-    checked: false, click() {}, open: false,
+    checked: /\schecked(?:\s|>)/.test(markup(id)), click() {}, open: false,
     listeners: {}, addEventListener(event, fn) { this.listeners[event] = fn; },
     showModal() { this.open = true; }, close() { this.open = false; },
     textContent: '', replaceChildren() {}, appendChild() {},
