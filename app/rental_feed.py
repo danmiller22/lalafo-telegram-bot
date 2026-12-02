@@ -163,3 +163,25 @@ async def run_rental_feed(runtime):
         except asyncio.CancelledError:raise
         except Exception as exc:logger.error('Hosted refill recovered: %s',type(exc).__name__)
         await asyncio.sleep(60)
+
+
+async def run_telegram_feed(runtime):
+    from scripts.collect_telegram_inventory import collect
+
+    settings = runtime.workflow_data["settings"]
+    apartments = runtime.workflow_data["apartments"]
+    sessions = apartments.sessions
+    while True:
+        try:
+            if await claim_cycle(sessions, "telegram_feed", interval=timedelta(minutes=10)):
+                try:
+                    async with asyncio.timeout(180):
+                        result = await collect(settings, apartments, InventoryRepository(sessions))
+                    await finish_cycle(sessions, "telegram_feed", result)
+                except Exception as exc:
+                    await finish_cycle(sessions, "telegram_feed", {}, error=type(exc).__name__)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("Hosted Telegram refill recovered: %s", type(exc).__name__)
+        await asyncio.sleep(60)

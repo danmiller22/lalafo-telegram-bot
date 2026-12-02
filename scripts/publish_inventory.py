@@ -163,19 +163,17 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
         return await _skip(inventory, item.id, "source_unavailable")
     elif apartment.source_url.startswith("https://t.me/"):
         source_updated = as_utc(apartment.source_updated_at or apartment.updated_at)
-        max_source_age = 48 if stored.rooms == SHARED_ROOMS else STORED_FALLBACK_MAX_AGE_HOURS
-        if not is_requested and source_updated < datetime.now(timezone.utc) - timedelta(hours=max_source_age):
+        if not is_requested and source_updated < datetime.now(timezone.utc) - timedelta(hours=48):
             return await _skip(inventory, item.id, "stale_telegram")
-        if is_requested:
-            from app.availability import AvailabilityService
-            status, source_reason = await AvailabilityService(apartments, settings).check_source(apartment.source_url)
-            if status == "unavailable":
-                await apartments.set_availability(apartment.id, status=status,
-                    checked_at=datetime.now(timezone.utc), reason=source_reason)
-                return await _skip(inventory, item.id, source_reason)
-            if status != "active":
-                await inventory.retry_item(item.id, error=source_reason)
-                return None
+        from app.availability import AvailabilityService
+        status, source_reason = await AvailabilityService(apartments, settings).check_source(apartment.source_url)
+        if status == "unavailable":
+            await apartments.set_availability(apartment.id, status=status,
+                checked_at=datetime.now(timezone.utc), reason=source_reason)
+            return await _skip(inventory, item.id, source_reason)
+        if status != "active":
+            await inventory.retry_item(item.id, error=source_reason)
+            return None
         ad = stored
     else:
         # Fresh JSON evidence from the hosted source worker avoids a second

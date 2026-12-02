@@ -14,7 +14,7 @@ pytestmark = pytest.mark.usefixtures("publication_clock")
 
 
 @pytest.mark.asyncio
-async def test_telegram_inventory_does_not_enter_lalafo_only_feed(repositories, monkeypatch):
+async def test_telegram_inventory_enters_approved_mixed_source_feed(repositories, monkeypatch):
     apartments, _, sessions = repositories
     ad = make_ad(lalafo_id=-100, source_url="https://t.me/bishkekarendakv/100")
     monkeypatch.setattr("scripts.collect_telegram_inventory.fetch_telegram_apartments", AsyncMock(return_value=[ad]))
@@ -22,8 +22,8 @@ async def test_telegram_inventory_does_not_enter_lalafo_only_feed(repositories, 
     monkeypatch.setattr("app.lalafo.client.LalafoClient.detail", lalafo)
     inventory = InventoryRepository(sessions)
     result = await collect(Settings(), apartments, inventory)
-    assert result == {"fetched": 1, "stored": 1, "queued": 0}
-    assert await inventory.claim_due() is None
+    assert result == {"fetched": 1, "stored": 1, "queued": 1}
+    assert await inventory.claim_due() is not None
     lalafo.assert_not_awaited()
 
 
@@ -36,12 +36,12 @@ async def test_telegram_collector_skips_published_and_unsupported_room_types(rep
     two_rooms = make_ad(lalafo_id=-101, source_url="https://t.me/bishkekarendakv/101", rooms="2")
     monkeypatch.setattr("scripts.collect_telegram_inventory.fetch_telegram_apartments", AsyncMock(return_value=[old, two_rooms, make_ad(lalafo_id=-103, source_url="https://t.me/bishkekarendakv/103", rooms="1", phone="+996700000103"), make_ad(lalafo_id=-102, rooms="3", source_url="https://t.me/bishkekarendakv/102")]))
     result = await collect(Settings(), apartments, InventoryRepository(sessions))
-    assert result == {"fetched": 4, "stored": 1, "queued": 0}
+    assert result == {"fetched": 4, "stored": 1, "queued": 1}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hours,expected_stored", [(47,0),(49,1)])
-async def test_new_source_post_of_same_flat_waits_forty_eight_hours(repositories,monkeypatch,hours,expected_stored):
+@pytest.mark.parametrize("hours,expected_stored", [(71,0),(73,1)])
+async def test_new_source_post_of_same_flat_waits_seventy_two_hours(repositories,monkeypatch,hours,expected_stored):
     monkeypatch.setattr("scripts.collect_telegram_inventory.datetime",datetime)
     apartments,_,sessions = repositories
     ad = make_ad(lalafo_id=-201,source_url="https://t.me/bishkekarendakv/201")
