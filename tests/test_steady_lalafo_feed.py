@@ -303,3 +303,15 @@ async def test_hosted_refill_reads_detail_when_search_has_only_district(reposito
         state = await session.get(RentalFeedState, 'primary_feed')
         assert state.value['stored'] == 1
         assert state.value['last_error'] is None
+
+
+def test_full_reserve_still_searches_fresh_central_offers():
+    from app.rental_feed import CENTRAL_FRESH_ROUTES, refill_search_plan
+
+    full_plan = list(refill_search_plan(40, 12))
+    assert full_plan == [(route, 1) for route in CENTRAL_FRESH_ROUTES]
+    assert any('/bulvar-erkindik?' in route for route, _ in full_plan)
+    assert any('/square-ala-too?' in route for route, _ in full_plan)
+    low_plan = list(refill_search_plan(19, 12))
+    assert all((route, 2) in low_plan for route in CENTRAL_FRESH_ROUTES)
+    assert any(page == 12 for _, page in low_plan)

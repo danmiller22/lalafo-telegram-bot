@@ -21,13 +21,26 @@ logger=logging.getLogger(__name__)
 # Refresh the cheapest offers from named central districts before deeper scans.
 # Mixed routes allow realtor backfill under the scheduler's existing ranking.
 CENTRAL_FRESH_ROUTES = tuple(
-    url.replace('/owner?', '?')
-    for url in INVENTORY_SEARCH_URLS
-    if any(f'/{district}/owner?' in url for district in (
+    f"https://lalafo.kg/bishkek/kvartiry/arenda-kvartir/dolgosrochnaya-arenda-kvartir/"
+    f"studio/1-bedroom/{district}?price[from]=25000&price[to]={RENT_MAX_PRICE}"
+    for district in (
         'filarmoniya', 'bishkek-park-trc', 'mossovet', 'tsum',
         'dordoi-plaza-shopping-center', 'zolotoj-kvadrat', 'manasabokonbaeva',
-    ))
+        'bulvar-erkindik', 'square-ala-too',
+    )
 )
+
+
+
+def refill_search_plan(queued, page_start):
+    # A full reserve still needs fresh central listings to replace outgoing stock.
+    yield from ((route, 1) for route in CENTRAL_FRESH_ROUTES)
+    if queued < 20:
+        yield from ((route, 2) for route in CENTRAL_FRESH_ROUTES)
+    if queued < 40:
+        yield from ((route, 1 if index == 0 else page_start)
+                    for index, route in enumerate(INVENTORY_SEARCH_URLS))
+
 
 
 async def claim_cycle(sessions,key,*,interval=timedelta(minutes=10),lease=timedelta(minutes=8),version=None):
@@ -70,13 +83,15 @@ async def refill(runtime):
         previous=await session.get(RentalFeedState,'primary_feed')
         page_start=int(previous.value.get('next_page',1))
     stored=pages=details=0
+    queued = before
     try:
         async with sessions.begin() as session:
             await daily_medians(session)
         async with sessions() as session:
             queued=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
             known=set((await session.scalars(select(Apartment.lalafo_id).where(Apartment.last_seen_at>=datetime.now(timezone.utc)-timedelta(hours=2)))).all())
-        if queued<40:
+        search_plan = tuple(refill_search_plan(queued, page_start))
+        if search_plan:
             seen=set(known)
             accepted=[]
             semaphore=asyncio.Semaphore(3)
@@ -105,11 +120,6 @@ async def refill(runtime):
                         return ad if ad.photo_urls and _valid(ad,settings)[0] and ad.seller_type in {'owner','realtor'} else None
                 async with asyncio.timeout(360):
                     # Alternate page depths durably; repeated IDs are cached in DB.
-                    search_plan = [(route, 1) for route in CENTRAL_FRESH_ROUTES]
-                    if queued < 20:
-                        search_plan.extend((route, 2) for route in CENTRAL_FRESH_ROUTES)
-                    search_plan.extend((route, 1 if index == 0 else page_start)
-                                       for index, route in enumerate(INVENTORY_SEARCH_URLS))
                     for route, page in search_plan:
                         raw_page = await source.search(route, page)
                         if not isinstance(raw_page.get('items'),list):raise ValueError('InvalidSearchFeed')
@@ -140,10 +150,10 @@ async def refill(runtime):
         async with sessions() as session:
             reserve=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=="queued")) or 0)
         if boundary<=now+timedelta(hours=6) or reserve<20:await inventory.schedule_period(now=boundary)
-        await finish_cycle(sessions,'primary_feed',{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':1 if page_start>=30 else page_start+1})
+        await finish_cycle(sessions,'primary_feed',{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)})
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,'primary_feed',{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':1 if page_start>=30 else page_start+1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,'primary_feed',{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 
