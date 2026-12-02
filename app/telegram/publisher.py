@@ -14,7 +14,7 @@ from app.security import TokenSigner
 from app.telegram.formatting import is_confirmed_owner, format_public_apartment, is_supported_source
 from app.telegram.keyboards import apartment_keyboard
 
-from app.listing_policy import PUBLIC_ROOMS, author_policy_eligible
+from app.listing_policy import RENT_MAX_PRICE, PUBLIC_ROOMS, author_policy_eligible
 from app.lalafo.exclusions import is_excluded_agency, is_permanently_excluded
 
 logger = logging.getLogger(__name__)
@@ -149,6 +149,8 @@ class TelegramPublisher:
             chat_id=self.chat_id, photo=BufferedInputFile(bytes(data), filename="apartment.jpg"))
 
     async def publish(self, apartment_id: int, ad: LalafoAd, *, reply_markup: InlineKeyboardMarkup | None = None, archived: bool = False) -> Message:
+        if ad.price > RENT_MAX_PRICE:
+            raise TelegramPublishError("Apartment exceeds the publication price ceiling")
         if archived:
             reply_markup = InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(text="🏠 Смотреть квартиры", url=f"https://t.me/{self.bot_username.lstrip('@')}")

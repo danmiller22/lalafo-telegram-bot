@@ -6,6 +6,8 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.listing_policy import RENT_MAX_PRICE
+
 LALAFO_DISTRICT_FILTERS = (
     ("3-mkr", "30232"),
     ("4-mkr", "30233"),
@@ -82,7 +84,7 @@ DEFAULT_SEARCH_URL = (
     "dolgosrochnaya-arenda-kvartir/studio/1-bedroom/owner/"
     "semeynym/param-bez-detey/studentam/bez-podseleniya/"
     "mozhno-s-zhivotnymi"
-    "?price[from]=25000&price[to]=45000"
+    f"?price[from]=25000&price[to]={RENT_MAX_PRICE}"
 )
 
 # Public previews audited 2026-11-10: active rental/general housing feeds.
@@ -112,7 +114,7 @@ TELEGRAM_APARTMENT_CHANNELS: tuple[str, ...] = TELEGRAM_SOURCE_CHANNELS
 ADDITIONAL_SEARCH_URLS: tuple[str, ...] = (
     *(f"https://lalafo.kg/bishkek/kvartiry/arenda-kvartir/"
       f"dolgosrochnaya-arenda-kvartir/studio/1-bedroom/{district}/"
-      f"owner?price[from]=25000&price[to]=45000"
+      f"owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
       for district in (
           "vostok-5", "filarmoniya", "bishkek-park-trc",
           "vefa-shopping-center", "mossovet", "tsum", "manasabokonbaeva",
@@ -143,19 +145,19 @@ INVENTORY_OWNER_DISTRICTS = (
 # Every detail is classified before it can enter publication.
 INVENTORY_SEARCH_URLS: tuple[str, ...] = (
     *(f"{_INVENTORY_BASE}?price[from]={low}&price[to]={high}"
-      for low, high in ((25000,45000),(25000,27999),(28000,31999),(32000,35999),(36000,45000))),
+      for low, high in ((25000,RENT_MAX_PRICE),(25000,27999),(28000,31999),(32000,35999),(36000,RENT_MAX_PRICE))),
     # Read the entire owner price range on every cycle. Rotating dozens of
     # district searches used to leave this broad 30–35k query untouched for
     # hours whenever the cloud collection budget expired early.
-    f"{_INVENTORY_BASE}owner?price[from]=25000&price[to]=45000",
+    f"{_INVENTORY_BASE}owner?price[from]=25000&price[to]={RENT_MAX_PRICE}",
     f"{_INVENTORY_BASE}owner?price[from]=25000&price[to]=27999",
     f"{_INVENTORY_BASE}owner?price[from]=28000&price[to]=31999",
     f"{_INVENTORY_BASE}owner?price[from]=32000&price[to]=35999",
-    f"{_INVENTORY_BASE}owner?price[from]=36000&price[to]=45000",
-    *(f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]=45000"
+    f"{_INVENTORY_BASE}owner?price[from]=36000&price[to]={RENT_MAX_PRICE}",
+    *(f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
       for district in INVENTORY_OWNER_DISTRICTS[:45]),
     *(f"{_INVENTORY_BASE}agent/real-estate-agency?price[from]={low}&price[to]={high}"
-      for low, high in ((25000,45000),(25000,27999),(28000,31999),(32000,35999),(36000,45000))),
+      for low, high in ((25000,RENT_MAX_PRICE),(25000,27999),(28000,31999),(32000,35999),(36000,RENT_MAX_PRICE))),
 )
 
 APARTMENT_PUBLISH_INTERVAL_MINUTES = 90
@@ -243,7 +245,7 @@ class Settings(BaseSettings):
     apartment_publication_heartbeat_seconds: float = 60.0
     city: str = "Бишкек"
     min_price: int = 25_000
-    max_price: int = 45_000
+    max_price: int = RENT_MAX_PRICE
     rooms: str = "studio,1,2"
     max_new_posts_per_run: int = 18
     max_search_pages: int = 36

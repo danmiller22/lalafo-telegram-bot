@@ -39,7 +39,7 @@ async def test_daily_medians_snapshot_and_exclusions(repositories):
         assert value_rank(33000,'1','7 мкр',medians)==0
         assert value_rank(33001,'1','7 мкр',medians)==2
         assert value_rank(44000,'1','Неизвестный район',medians)==1
-    await apartments.upsert_discovered(make_ad(lalafo_id=110,price=45000,phone='+996555000110',photo_urls=['https://example.com/extra.jpg']))
+    await apartments.upsert_discovered(make_ad(lalafo_id=110,price=40000,phone='+996555000110',photo_urls=['https://example.com/extra.jpg']))
     async with sessions.begin() as session:
         assert await daily_medians(session,now=now)==medians
     async with sessions.begin() as session:
