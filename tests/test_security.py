@@ -64,7 +64,7 @@ def test_callback_data_is_short_and_contains_no_phone():
     assert len(payload) <= 64
     assert "." not in payload
     assert signer.verify_start_id("miniapp-apartment", payload) == 123456789
-    assert group.inline_keyboard[0][0].text == "Посмотреть номер"
+    assert group.inline_keyboard[0][0].text == "Позвонить"
     assert len(group.inline_keyboard) == 2
     assert group.inline_keyboard[1][0].text == "🛟 Техподдержка"
     assert all("start=search" not in (b.url or "") for row in group.inline_keyboard for b in row)
@@ -127,12 +127,12 @@ def test_payment_and_status_keyboards_keep_recovery_actions():
     )
     assert [row[0].text for row in payment.inline_keyboard] == [
         "💳 Оплатить 499 сом",
-        "Посмотреть номер",
+        "Позвонить",
         "🛟 Техподдержка",
     ]
     assert [row[0].text for row in status.inline_keyboard] == [
         "💳 Оплатить 499 сом",
-        "Посмотреть номер",
+        "Позвонить",
         "🛟 Техподдержка",
     ]
 
