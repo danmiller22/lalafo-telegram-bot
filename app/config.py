@@ -103,6 +103,11 @@ TELEGRAM_SOURCE_CHANNELS: tuple[str, ...] = (
     "https://t.me/s/wellcometoKGboard",
     "https://t.me/s/kvartira_bishkek",
     "https://t.me/s/ned_kg",
+    "https://t.me/s/house_kg_official",
+    "https://t.me/s/apartmentskgz",
+    "https://t.me/s/Bishkek_kvartira312",
+    "https://t.me/s/rental_property_bishkek",
+    "https://t.me/s/nedvizhimostbishkek",
 )
 
 # Public web previews supplement Lalafo; only posts with the required

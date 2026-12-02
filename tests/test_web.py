@@ -151,7 +151,7 @@ async def test_health_and_authentication() -> None:
         policy = data["publication_policy"]
         assert policy["daily_target"] == 100 and policy["spacing_minutes"] == 12.6
         assert (policy["start"],policy["end"],policy["timezone"]) == ("05:00","02:00","Asia/Bishkek")
-        assert policy["allowed_sources"] == ["lalafo.kg"]
+        assert policy["allowed_sources"] == ["lalafo.kg", "t.me"]
         assert policy["seller_mix"]["mode"] == "owners_first_with_realtor_backfill"
         assert policy["single_photo_duplicate_guard"] and not policy["shared_housing"]["enabled"]
         assert data["apartment_scheduler"] == "disabled"

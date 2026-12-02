@@ -229,10 +229,24 @@ def _queue_blocks_discovery(now: datetime):
     )
 
 
+def _telegram_source_prefixes():
+    from app.config import get_settings
+
+    return tuple(sorted({
+        f"https://t.me/{url.rstrip('/').rsplit('/', 1)[-1].casefold()}/"
+        for url in get_settings().telegram_source_channels if url.rstrip('/')
+    }))
+
+
 def _supported_source_filter():
-    return (
-        Apartment.source_url.like("https://lalafo.kg/%")
-        | Apartment.source_url.like("https://www.lalafo.kg/%")
+    telegram_url = func.lower(Apartment.source_url)
+    return or_(
+        Apartment.source_url.like("https://lalafo.kg/%"),
+        Apartment.source_url.like("https://www.lalafo.kg/%"),
+        and_(Apartment.lalafo_id < 0, or_(False, *(
+            telegram_url.startswith(prefix, autoescape=True)
+            for prefix in _telegram_source_prefixes()
+        ))),
     )
 
 
@@ -312,6 +326,7 @@ def plan_period(
 ) -> list[PlannedApartment]:
     """Create one half of the daily target in evenly spaced slots."""
     rng = rng or random.SystemRandom()
+    telegram_prefixes = _telegram_source_prefixes()
     apartments = [
         item
         for item in apartments
@@ -319,8 +334,10 @@ def plan_period(
         and not is_excluded_contact(item)
         and not is_permanently_excluded(getattr(item, "lalafo_id", item.id))
         and not is_excluded_agency(item)
-        and getattr(item, "lalafo_id", item.id) > 0
-        and str(item.source_url).startswith(("https://lalafo.kg/", "https://www.lalafo.kg/"))
+        and (
+            (getattr(item, "lalafo_id", item.id) > 0 and item.source_url.startswith(("https://lalafo.kg/", "https://www.lalafo.kg/")))
+            or (getattr(item, "lalafo_id", item.id) < 0 and item.source_url.casefold().startswith(telegram_prefixes))
+        )
         and is_supported_source(item)
         and seller_policy_eligible(
             seller_type=item.seller_type,

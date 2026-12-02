@@ -889,9 +889,10 @@ async def _run_hosted_apartment_scheduler() -> None:
     # Otherwise an old healthy-sized queue can survive a code update forever.
     await _refill_saved_inventory()
     next_refill_at = datetime.now(UTC) + timedelta(minutes=DISCOVERY_RETRY_MINUTES)
-    from app.rental_feed import run_rental_feed
+    from app.rental_feed import run_rental_feed, run_telegram_feed
     from app.profile_originals import run_profile_originals
-    collector_specs = [(run_rental_feed, "rental-feed"), (run_profile_originals, "profile-originals")]
+    collector_specs = [(run_rental_feed, "rental-feed"), (run_profile_originals, "profile-originals"),
+                       (run_telegram_feed, "telegram-feed")]
     collectors = [asyncio.create_task(fn(_bot_runtime), name=name) for fn, name in collector_specs]
     try:
         while True:
@@ -1428,7 +1429,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["primary_feed", "profile_originals", "district_medians", "business_monitor"])
+                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "profile_originals", "district_medians", "business_monitor"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(
@@ -1445,7 +1446,7 @@ async def health() -> JSONResponse:
                 if settings.run_bot and not _task_stopped(_payment_review_worker_task)
                 else "stopped" if settings.run_bot else "disabled"
             ),
-            "telegram_inventory": "disabled",
+            "telegram_inventory": hosted_feed.get("telegram_feed", "starting"),
             "lalafo_inventory": hosted_feed.get("primary_feed", {"state": "starting", "runner": "koyeb"}),
             "listing_validity_days": MAX_LISTING_AGE_DAYS,
             "payment_receipt_required": False,
@@ -1481,7 +1482,7 @@ async def health() -> JSONResponse:
             "publication_policy": {
                 "daily_target": MAX_PUBLICATIONS_PER_DAY, "max_rent_price": RENT_MAX_PRICE, "start": "05:00", "end": "02:00",
                 "timezone": "Asia/Bishkek", "spacing_minutes": PUBLICATION_SPACING_MINUTES, "watermark_check": False,
-                "repeat_after_hours": 72, "allowed_sources": ["lalafo.kg"],
+                "repeat_after_hours": 72, "allowed_sources": ["lalafo.kg", "t.me"],
                 "feed_runner": "koyeb", "minimum_reserve": 20,
                 "selection_priority": "named_center_then_value_then_price",
                 "market_preference": {"refresh": "daily", "max_median_ratio": 1.1, "minimum_samples": 5},
