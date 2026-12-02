@@ -13,7 +13,7 @@ MINI_APP_SHORT_NAME = "access"
 
 
 def masked_contact_label(phone: str | None) -> str:
-    return "Посмотреть номер"
+    return "Позвонить"
 
 
 def _support_row(support_url: str) -> list[InlineKeyboardButton]:
@@ -43,7 +43,7 @@ def apartment_keyboard(
     rows = [
         [
             InlineKeyboardButton(
-                text="Посмотреть номер",
+                text="Позвонить",
                 url=mini_app_url,
             )
         ]
@@ -102,7 +102,7 @@ def payment_keyboard(
             [InlineKeyboardButton(text=f"💳 Оплатить {price} сом", url=payment_url)],
             [
                 InlineKeyboardButton(
-                    text="Посмотреть номер",
+                    text="Позвонить",
                     callback_data=f"paid:{paid_token}",
                 )
             ],
@@ -177,7 +177,7 @@ def showcase_apartment_keyboard(
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(
-                text="Посмотреть номер",
+                text="Позвонить",
                 url=mini_app_url,
             )],
             [InlineKeyboardButton(
@@ -200,7 +200,7 @@ def favorite_apartment_keyboard(
     rows: list[list[InlineKeyboardButton]] = []
     if available:
         rows.append([InlineKeyboardButton(
-            text="Посмотреть номер",
+            text="Позвонить",
             callback_data=(
                 f"listing:contact:{signer.sign_id('listing-contact', apartment_id)}"
             ),
@@ -256,7 +256,7 @@ def status_keyboard(
             [InlineKeyboardButton(text=f"💳 Оплатить {price} сом", url=payment_url)],
             [
                 InlineKeyboardButton(
-                    text="Посмотреть номер",
+                    text="Позвонить",
                     callback_data=f"paid:{signer.sign_id('paid', apartment_id)}",
                 )
             ],
@@ -273,7 +273,7 @@ def reveal_keyboard(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="Посмотреть номер",
+                    text="Позвонить",
                     callback_data=f"view:{token}",
                 )
             ],
