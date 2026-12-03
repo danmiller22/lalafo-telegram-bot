@@ -971,7 +971,10 @@ class InventoryRepository:
             ~ApartmentInventoryQueue.window_key.startswith("profile-original:"),
             Apartment.active.is_(True), func.coalesce(Apartment.availability_status, "unknown") != "unavailable",
             Apartment.publication_status != "uncertain",
-            Apartment.last_seen_at >= now - timedelta(hours=48),
+            or_(
+                Apartment.last_seen_at >= now - timedelta(hours=48),
+                and_(Apartment.lalafo_id > 0, Apartment.last_seen_at >= now - timedelta(days=HISTORICAL_STOCK_DAYS)),
+            ),
             or_(Apartment.published_at.is_(None), Apartment.published_at <= now - timedelta(hours=REPOST_AFTER_HOURS)),
             Apartment.rooms.in_(ALLOWED_ROOMS), _allowed_seller_filter(), _supported_source_filter(),
             func.json_array_length(Apartment.photo_urls) > 0,

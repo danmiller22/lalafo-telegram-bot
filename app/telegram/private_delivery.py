@@ -109,12 +109,18 @@ async def send_private_contact(
     apartment: Apartment,
     support_url: str,
     max_photos: int = 5,
+    allow_photo_failure: bool = False,
 ) -> None:
     text = format_private_contact(apartment)
-    # Never leave a paid private delivery as a photo-less text card.
+    # A confirmed purchase must still get the contact when its photo is unavailable.
     # ``max_photos`` remains in the signature for compatibility.
     photo_urls = list(dict.fromkeys(apartment.photo_urls))
-    await _send_required_photos(bot, user_id=user_id, photo_urls=photo_urls)
+    try:
+        await _send_required_photos(bot, user_id=user_id, photo_urls=photo_urls)
+    except PrivatePhotoDeliveryError:
+        if not allow_photo_failure:
+            raise
+        logger.info("Sending paid contact after apartment photo failure")
     await bot.send_message(user_id, text)
 
 

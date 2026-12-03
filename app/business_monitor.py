@@ -43,19 +43,4 @@ async def check(runtime, *, now=None):
         state.value=value
     if new:
         logger.warning('Business health requires attention: %s', ','.join(sorted(new)))
-        settings=runtime.workflow_data['settings']
-        if settings.admin_user_id:
-            try:
-                messages = {
-                    'publication_stalled': 'Публикации остановились более чем на 35 минут при невыполненном дневном плане.',
-                    'queue_empty_two_checks': 'Очередь квартир пуста две проверки подряд.',
-                    'paid_contact_delivery_unconfirmed': 'Есть подтверждённая оплата без подтверждения доставки контакта.',
-                    'source_collector_error': 'Сборщик квартир завершил проход с ошибкой.',
-                }
-                alert_text = 'Rentify: ' + ' '.join(messages[issue] for issue in sorted(new))
-                if 'publication_stalled' in new:
-                    alert_text += f' Опубликовано {total} из {MAX_PUBLICATIONS_PER_DAY}, в очереди {queued}.'
-                await runtime.bot.send_message(settings.admin_user_id, alert_text)
-            except Exception as exc:
-                logger.warning('Business alert acknowledgement missing: %s',type(exc).__name__)
     return value
