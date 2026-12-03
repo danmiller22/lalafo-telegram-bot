@@ -1872,19 +1872,20 @@ async def miniapp_start_payment(
     sessions = getattr(runtime.workflow_data.get("payments"), "sessions", None)
     from app.analytics import record_checkout_click
 
-    if click_id:
-        await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id, "clicked")
     try:
         response = await _start_miniapp_checkout(payload, background_tasks, context)
     except Exception as exc:
         if click_id:
+            await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id, "clicked")
             await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id,
                                         "error", reason=str(getattr(exc, "status_code", "unexpected")))
         raise
     if click_id:
         url = response.get("payment_url")
-        await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id,
-                                    "link" if url else "no_link", url=url)
+        background_tasks.add_task(record_checkout_click, sessions, user.id, apartment_id,
+                                  payload.plan, click_id, "clicked")
+        background_tasks.add_task(record_checkout_click, sessions, user.id, apartment_id,
+                                  payload.plan, click_id, "link" if url else "no_link", url=url)
     return response
 
 

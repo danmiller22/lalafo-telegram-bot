@@ -134,14 +134,14 @@ def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
     assert "команды /start" not in html
 
 
-def test_ready_checkout_is_recorded_before_opening_finik():
+def test_ready_checkout_is_recorded_before_opening_xpay():
     html = mini_app_html(payment_urls={"week": "https://example.com/pay?x=1"})
     assert '"week": "https://example.com/pay?x=1"' in html
     assert html.index("const data = await paymentStart") < html.index("current.openLink(targetUrl)")
     assert "if (paymentStart) await paymentStart" in html
     assert 'button.classList.toggle("loading", true)' in html
     assert 'button.setAttribute("aria-busy", "true")' in html
-    assert 'Открываем XPAY' not in html
+    assert 'Открываем XPAY' in html
     assert "setInterval" not in html
     assert "attempts < 15 ? 2000 : 5000" in html
     assert "setTimeout(poll, immediate ? 0 : 2000)" in html
