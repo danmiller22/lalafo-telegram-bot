@@ -81,6 +81,7 @@ const tick = () => new Promise(setImmediate);
   switching.node('pay-lifetime').onclick();
   await tick(); await tick();
   await switching.node('pay-now').onclick();
+  assert.equal(order.filter(x => x.startsWith("session")).length, 1);
   assert.deepEqual(order.filter(x => !x.startsWith('session')),
     ['prepare:weekly_7d', 'discard:weekly_7d', 'prepare:lifetime', 'start:lifetime']);
   assert.deepEqual(switching.opened, [url('lifetime')]);

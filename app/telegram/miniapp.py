@@ -400,10 +400,11 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     const button = el(buttonId);
     const originalText = button.textContent;
     button.disabled = true;
-    button.textContent = "";
+    message("");
+    button.textContent = "Открываем XPAY… ";
     button.classList.toggle("loading", true);
     button.setAttribute("aria-busy", "true");
-    button.setAttribute("aria-label", "Подождите");
+    button.setAttribute("aria-label", "Открываем XPAY");
     try {{
       if (planSwitch) await planSwitch;
       if (!paymentUrls[plan] || preparedUntil[plan] <= Date.now()) {{
@@ -547,11 +548,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     track("tariff_selected");
     updatePlanSelection();
     if (prefetchCheckout && sessionReady && previous !== plan) switchPrefetchedPlan(previous, plan);
-    if (sessionReady) {{ accessApproved = false; loadSelectedPlan(); }}
-  }}
-  async function loadSelectedPlan() {{
-    try {{ render(await api("/miniapp/api/session", {{}})); }}
-    catch (error) {{ message(error.message); }}
   }}
   el("pay-weekly").onclick = () => selectPlan("weekly_7d");
   el("pay-lifetime").onclick = () => selectPlan("lifetime");
