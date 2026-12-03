@@ -207,6 +207,13 @@ async def test_private_photo_failure_sends_no_text() -> None:
 
     bot.send_message.assert_not_awaited()
 
+    await send_private_contact(
+        bot, user_id=123, apartment=apartment, support_url="https://t.me/support",
+        allow_photo_failure=True,
+    )
+    bot.send_message.assert_awaited_once()
+    assert "Контакт по объявлению" in bot.send_message.await_args.args[1]
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize('paid', [False, True])
 async def test_private_matching_phone_requires_explicit_paid_access(paid):

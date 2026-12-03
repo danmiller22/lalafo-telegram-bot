@@ -103,7 +103,7 @@ async def test_weekly_checkout_recovery_uses_current_tariff_once(repositories,mo
 
 
 @pytest.mark.asyncio
-async def test_monitor_alerts_only_after_two_empty_runs_and_deduplicates(repositories):
+async def test_monitor_records_empty_queue_without_sending_telegram_alerts(repositories):
     from app.business_monitor import check
     from app.inventory import publication_day_start
     _,payments,_=repositories
@@ -115,9 +115,7 @@ async def test_monitor_alerts_only_after_two_empty_runs_and_deduplicates(reposit
     two=await check(runtime,now=start+timedelta(minutes=2))
     assert 'queue_empty_two_checks' in two['issues']
     await check(runtime,now=start+timedelta(minutes=3))
-    assert bot.send_message.await_count==1
-    assert 'queue_empty_two_checks' not in bot.send_message.await_args.args[1]
-    assert 'Очередь квартир пуста' in bot.send_message.await_args.args[1]
+    bot.send_message.assert_not_awaited()
 
 
 @pytest.mark.asyncio

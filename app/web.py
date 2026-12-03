@@ -2056,7 +2056,7 @@ async def _deliver_verified_finik_access(
                     InlineKeyboardButton(text="⚙️ Указать требования", url=f"{bot_url}?start=personal")
                 ]]),
             )
-        else:
+        elif payment_request.apartment is None:
             await runtime.bot.send_message(
                 payment_request.telegram_user_id,
                 "Оплата подтверждена автоматически. Доступ ко всем контактам открыт.",
@@ -2070,6 +2070,7 @@ async def _deliver_verified_finik_access(
                 apartment=payment_request.apartment,
                 support_url=settings.support_bot_url,
                 max_photos=settings.max_photos_per_apartment,
+                allow_photo_failure=True,
             )
         delivered = True
         if sessions is not None:
@@ -2096,7 +2097,7 @@ async def _deliver_verified_finik_access(
         # The database grant is authoritative. Telegram delivery can fail when
         # the customer has blocked the bot; the Mini App will still show access.
         logger.exception(
-            "Could not deliver verified Finik access for request %s", request_id
+            "Could not deliver verified payment access for request %s", request_id
         )
 
 
