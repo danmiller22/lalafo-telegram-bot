@@ -52,10 +52,10 @@ async def check(runtime, *, now=None):
                     'paid_contact_delivery_unconfirmed': 'Есть подтверждённая оплата без подтверждения доставки контакта.',
                     'source_collector_error': 'Сборщик квартир завершил проход с ошибкой.',
                 }
-                text = 'Rentify: ' + ' '.join(messages[issue] for issue in sorted(new))
+                alert_text = 'Rentify: ' + ' '.join(messages[issue] for issue in sorted(new))
                 if 'publication_stalled' in new:
-                    text += f' Опубликовано {total} из {MAX_PUBLICATIONS_PER_DAY}, в очереди {queued}.'
-                await runtime.bot.send_message(settings.admin_user_id,text)
+                    alert_text += f' Опубликовано {total} из {MAX_PUBLICATIONS_PER_DAY}, в очереди {queued}.'
+                await runtime.bot.send_message(settings.admin_user_id, alert_text)
             except Exception as exc:
                 logger.warning('Business alert acknowledgement missing: %s',type(exc).__name__)
     return value

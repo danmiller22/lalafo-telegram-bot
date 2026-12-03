@@ -168,3 +168,36 @@ async def test_revenue_stats_never_leak_into_a_public_chat(repositories):
     await revenue_stats_callback(callback,Settings(admin_user_id=999),apartments)
     callback.message.answer.assert_not_awaited()
     assert callback.answer.await_args.kwargs['show_alert']
+
+
+@pytest.mark.asyncio
+async def test_checkout_report_links_only_the_attempt_used_by_the_customer(repositories):
+    from uuid import uuid4
+    from app.analytics import checkout_attempt_report, record_checkout_click
+    from app.models import PaymentRequest, XPayAttempt
+    from tests.helpers import make_ad
+
+    apartments, _, sessions = repositories
+    apartment = await apartments.upsert_discovered(make_ad())
+    now = datetime.now(timezone.utc)
+    url = "https://pay.xpay.kg/test-checkout"
+    async with sessions.begin() as session:
+        request = PaymentRequest(telegram_user_id=20, apartment_id=apartment.id, plan="weekly_7d")
+        session.add(request)
+        await session.flush()
+        request_id = request.id
+        session.add(XPayAttempt(token="test-attempt", request_id=request_id, expected_amount=499,
+                                payment_url=url, status="waiting", expires_at=now + timedelta(minutes=5)))
+    click = uuid4()
+    for _ in range(2):
+        await record_checkout_click(sessions, 20, apartment.id, "weekly_7d", click, "clicked")
+    await record_checkout_click(sessions, 20, apartment.id, "weekly_7d", click, "link", url=url)
+    async with sessions.begin() as session:
+        attempt = await session.scalar(select(XPayAttempt).where(XPayAttempt.token == "test-attempt"))
+        attempt.status, attempt.payment_url = "paid", None
+    await record_event(sessions, 20, "paid_contact_opened", request_id=request_id)
+    async with sessions() as session:
+        report = await checkout_attempt_report(session, now - timedelta(seconds=1),
+                                               datetime.now(timezone.utc))
+    assert report["clicks"] == report["links_issued"] == report["linked_xpay_attempts"] == 1
+    assert report["paid_xpay_attempts"] == report["paid_contacts_opened"] == 1

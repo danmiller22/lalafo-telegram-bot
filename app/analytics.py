@@ -105,3 +105,69 @@ async def cohort_report(sessions, *, days=7, now=None):
     return dict(window_days=days,generated_at=now.isoformat(),measurement='first_touch_new_customer_cohort_v2',
                 revenue_basis='ledger_gross_before_fees_and_refunds',sources=result,
                 acquisition_link='https://t.me/arenda312bot?start=src_lalafo')
+
+
+async def record_checkout_click(sessions, user_id, apartment_id, plan, click_id, stage, *, url=None, reason=None):
+    """Capture one customer click and tie its issued URL to the internal XPAY attempt."""
+    if sessions is None:
+        return
+    from app.models import PaymentRequest, XPayAttempt
+
+    try:
+        async with asyncio.timeout(1), sessions.begin() as session:
+            attempt = None
+            if url:
+                attempt = await session.scalar(
+                    select(XPayAttempt).join(PaymentRequest, XPayAttempt.request_id == PaymentRequest.id)
+                    .where(PaymentRequest.telegram_user_id == user_id, XPayAttempt.payment_url == url)
+                    .order_by(XPayAttempt.id.desc()).limit(1)
+                )
+            await add_event(
+                session, user_id, f"checkout_attempt_{stage}",
+                apartment_id=apartment_id, plan=plan,
+                request_id=attempt.request_id if attempt else None,
+                reason=str(attempt.id) if attempt else reason,
+                dedupe_key=f"miniapp-click:{click_id}:{stage}",
+            )
+    except Exception as exc:
+        logger.warning("Checkout measurement unavailable: %s", type(exc).__name__)
+
+
+async def record_paid_contact_open(payments, user_id, apartment_id):
+    from app.models import PaymentRequest
+
+    try:
+        async with asyncio.timeout(1):
+            grant = await payments.active_weekly_access(user_id)
+            if isinstance(grant, PaymentRequest):
+                await record_event(payments.sessions, user_id, "paid_contact_opened", apartment_id=apartment_id,
+                                   request_id=grant.id, dedupe_key=f"paid-contact-open:{grant.id}")
+    except Exception as exc:
+        logger.warning("Paid contact measurement unavailable: %s", type(exc).__name__)
+
+
+async def checkout_attempt_report(session, start, end):
+    from app.models import XPayAttempt
+
+    events = list(await session.scalars(select(RevenueEvent).where(
+        RevenueEvent.event_name.like("checkout_attempt_%"),
+        RevenueEvent.created_at >= start, RevenueEvent.created_at < end,
+    )))
+    links = [event for event in events if event.event_name == "checkout_attempt_link"]
+    ids = {int(event.reason) for event in links if event.reason and event.reason.isdecimal()}
+    paid = list(await session.scalars(select(XPayAttempt).where(
+        XPayAttempt.id.in_(ids), XPayAttempt.status == "paid",
+    ))) if ids else []
+    requests = {attempt.request_id for attempt in paid if attempt.request_id}
+    opened = set(await session.scalars(select(RevenueEvent.request_id).where(
+        RevenueEvent.event_name == "paid_contact_opened", RevenueEvent.request_id.in_(requests),
+    ))) if requests else set()
+    return {
+        "clicks": sum(event.event_name == "checkout_attempt_clicked" for event in events),
+        "links_issued": len(links),
+        "errors": sum(event.event_name == "checkout_attempt_error" for event in events),
+        "no_link": sum(event.event_name == "checkout_attempt_no_link" for event in events),
+        "linked_xpay_attempts": len(ids),
+        "paid_xpay_attempts": len(paid),
+        "paid_contacts_opened": len(opened),
+    }

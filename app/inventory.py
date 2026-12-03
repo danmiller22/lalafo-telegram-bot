@@ -16,6 +16,7 @@ from app.models import (
     ApartmentDiscoveryRun,
     ApartmentInventoryQueue,
     LalafoAutoReplyMeta,
+    RentalFeedState,
 )
 from app.lalafo.exclusions import is_excluded_contact, is_excluded_agency, is_permanently_excluded, EXCLUDED_CONTACT_SUFFIXES
 from app.state import normalized_district, ListingIndex, ad_fingerprint
@@ -964,11 +965,11 @@ class InventoryRepository:
         rows = (await session.execute(select(ApartmentInventoryQueue, Apartment).join(Apartment).where(
             ApartmentInventoryQueue.status == "queued",
             ApartmentInventoryQueue.last_error.is_(None),
-            ApartmentInventoryQueue.scheduled_at >= day_end,
+            ApartmentInventoryQueue.scheduled_at > now,
             ApartmentInventoryQueue.scheduled_at < day_end + timedelta(days=1),
             ~ApartmentInventoryQueue.window_key.startswith(REQUESTED_WINDOW_PREFIX),
             ~ApartmentInventoryQueue.window_key.startswith("profile-original:"),
-            Apartment.active.is_(True), Apartment.availability_status != "unavailable",
+            Apartment.active.is_(True), func.coalesce(Apartment.availability_status, "unknown") != "unavailable",
             Apartment.publication_status != "uncertain",
             Apartment.last_seen_at >= now - timedelta(hours=48),
             or_(Apartment.published_at.is_(None), Apartment.published_at <= now - timedelta(hours=REPOST_AFTER_HOURS)),
@@ -1164,12 +1165,6 @@ class InventoryRepository:
                     .limit(200)
                 )
             ).all()
-            if (not due_rows and not requested_only and only_apartment_ids is None
-                    and published_today < MAX_PUBLICATIONS_PER_DAY - reserved_promotions
-                    and now >= next_publication_slot(now,published_today,last_sent)):
-                borrowed = await self._borrow_future_stock(session,now=now,day_end=day_end)
-                if borrowed is not None:
-                    due_rows = [borrowed]
             from types import SimpleNamespace
             rejected = [row[0] for row in due_rows if is_excluded_contact(SimpleNamespace(phone=row[9],source_description=row[6]))]
             if rejected:
@@ -1177,8 +1172,6 @@ class InventoryRepository:
                 due_rows = [row for row in due_rows if row[0] not in rejected]
             due_rows = [row for row in due_rows if row[5] in ALLOWED_ROOMS]
             due_rows = [row for row in due_rows if row[2] in ("owner", "realtor")]
-            if not due_rows:
-                return None
             due_rows = [
                 row for row in due_rows
                 if seller_policy_eligible(
@@ -1188,6 +1181,23 @@ class InventoryRepository:
                     district=row[1],
                 )
             ]
+            if not due_rows and not requested_only and only_apartment_ids is None:
+                borrowed = None
+                if published_today >= MAX_PUBLICATIONS_PER_DAY - reserved_promotions:
+                    reason = "slots_reserved_for_requested_cards"
+                elif now < next_publication_slot(now, published_today, last_sent):
+                    reason = "waiting_for_daily_slot"
+                else:
+                    borrowed = await self._borrow_future_stock(session, now=now, day_end=day_end)
+                    reason = "future_stock_claimed" if borrowed else "no_eligible_future_stock"
+                state = await session.get(RentalFeedState, "queue_reserve")
+                value = {"reason": reason, "checked_at": now.isoformat()}
+                if state is None:
+                    session.add(RentalFeedState(key="queue_reserve", value=value))
+                else:
+                    state.value = value
+                if borrowed:
+                    due_rows = [borrowed]
             if not due_rows:
                 return None
             # Leave room for repeats that become due later today. They belong

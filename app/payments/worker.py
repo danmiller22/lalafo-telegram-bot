@@ -142,11 +142,14 @@ async def run_payment_review_worker(runtime) -> None:
     while True:
         try:
             from app.access_delivery import recover
-            from app.business_monitor import check
             await recover(runtime)
+        except Exception as exc:
+            logger.warning("Delivery recovery iteration: %s", type(exc).__name__)
+        try:
+            from app.business_monitor import check
             await check(runtime)
         except Exception as exc:
-            logger.warning("Delivery / business monitor iteration: %s", type(exc).__name__)
+            logger.warning("Business monitor iteration: %s", type(exc).__name__)
         try:
             await process_payment_reviews(runtime)
         except Exception:
