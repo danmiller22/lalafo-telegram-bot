@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 import asyncio
 import logging
 import os
@@ -136,6 +138,7 @@ class MiniAppRequest(BaseModel):
     start_param: str
     plan: str | None = None
     track_open: bool = True
+    checkout_click_id: UUID | None = None
 
 
 class MiniAppEvent(MiniAppRequest):
@@ -749,6 +752,9 @@ async def _inventory_queue_status(*, whole_apartments_only: bool = False) -> tup
     else:
         engine, sessions = create_engine_and_session(get_settings().database_url)
     now = datetime.now(UTC)
+    from app.inventory import publication_day_start
+    day_start = publication_day_start(now).astimezone(UTC)
+    tomorrow = day_start + timedelta(days=1)
     try:
         async with sessions() as session:
             row = (await session.execute(
@@ -756,6 +762,9 @@ async def _inventory_queue_status(*, whole_apartments_only: bool = False) -> tup
                     func.count(),
                     func.coalesce(func.sum(case((ApartmentInventoryQueue.scheduled_at <= now, 1), else_=0)), 0),
                     func.min(ApartmentInventoryQueue.scheduled_at),
+                    func.count().filter(ApartmentInventoryQueue.scheduled_at < tomorrow),
+                    func.count().filter(ApartmentInventoryQueue.scheduled_at >= tomorrow,
+                                        ApartmentInventoryQueue.scheduled_at < tomorrow + timedelta(days=1)),
                 ).join(Apartment).where(
                     ApartmentInventoryQueue.status == "queued",
                     (
@@ -788,6 +797,12 @@ async def _inventory_queue_status(*, whole_apartments_only: bool = False) -> tup
                 daily_total_with_external_repeats=counts.total,
                 daily_external_repeat_count=counts.total - published,
                 daily_remaining_count=max(0, MAX_PUBLICATIONS_PER_DAY - published),
+                queued_today=int(row[3]),
+                queued_tomorrow=int(row[4]),
+                reserve_status=(
+                    "future_stock_pending_validation" if not row[1] and row[3] + row[4]
+                    else "no_stock_today_or_tomorrow" if not row[1] else "due_stock_present"
+                ),
                 dispatch_pause_reason=(
                     "daily_limit_reached" if daily_limit_reached else
                     "quiet_hours" if quiet_hours else
@@ -1429,7 +1444,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "profile_originals", "district_medians", "business_monitor"])
+                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(
@@ -1712,13 +1727,22 @@ async def miniapp_session(payload: MiniAppRequest, background_tasks: BackgroundT
         matching = runtime.workflow_data.get("matching")
         background_tasks.add_task(record_event, getattr(matching, "sessions", None), user.id, "contact_viewed",
                                   apartment_id=apartment_id, dedupe_key=f"viewed:{user.id}:{apartment_id}")
+        from app.analytics import record_paid_contact_open
+        payments = runtime.workflow_data.get("payments")
+        if payments is not None:
+            background_tasks.add_task(record_paid_contact_open, payments, user.id, apartment_id)
     return response
 
 
 @app.post("/miniapp/api/event", include_in_schema=False)
 async def miniapp_event(payload: MiniAppEvent):
     _, runtime, user, apartment_id = _miniapp_context(payload)
-    from app.analytics import record_event, unwrap_campaign
+    from app.analytics import record_checkout_click, record_event, unwrap_campaign
+    if payload.event == "checkout_clicked" and payload.checkout_click_id:
+        sessions = getattr(runtime.workflow_data.get("payments"), "sessions", None)
+        await record_checkout_click(sessions, user.id, apartment_id, payload.plan,
+                                    payload.checkout_click_id, "clicked")
+        return {"ok": True}
     matching = runtime.workflow_data.get("matching")
     await record_event(getattr(matching, "sessions", None), user.id, payload.event,
                        source=unwrap_campaign(payload.start_param)[1], apartment_id=apartment_id,
@@ -1842,7 +1866,30 @@ async def miniapp_discard_prefetched_checkout(payload: MiniAppRequest) -> dict[s
 async def miniapp_start_payment(
     payload: MiniAppRequest, background_tasks: BackgroundTasks
 ) -> dict[str, Any]:
-    settings, runtime, user, apartment_id = _miniapp_context(payload)
+    context = _miniapp_context(payload)
+    _, runtime, user, apartment_id = context
+    click_id = payload.checkout_click_id
+    sessions = getattr(runtime.workflow_data.get("payments"), "sessions", None)
+    from app.analytics import record_checkout_click
+
+    if click_id:
+        await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id, "clicked")
+    try:
+        response = await _start_miniapp_checkout(payload, background_tasks, context)
+    except Exception as exc:
+        if click_id:
+            await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id,
+                                        "error", reason=str(getattr(exc, "status_code", "unexpected")))
+        raise
+    if click_id:
+        url = response.get("payment_url")
+        await record_checkout_click(sessions, user.id, apartment_id, payload.plan, click_id,
+                                    "link" if url else "no_link", url=url)
+    return response
+
+
+async def _start_miniapp_checkout(payload, background_tasks, context):
+    settings, runtime, user, apartment_id = context
     service = runtime.workflow_data["service"]
     plan = payload.plan or WEEKLY_PLAN
     if plan not in (*OFFERED_CONTACT_PLANS, WEEK_PLAN):

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import distinct, func, select
 
+from app.analytics import checkout_attempt_report
 from app.database import create_engine_and_session
 from app.models import CustomerFunnelEvent, PaymentHistory, PaymentRequest
 
@@ -56,6 +57,7 @@ async def _period(session, *, start: datetime, end: datetime) -> dict[str, objec
         "start": start.isoformat(),
         "end": end.isoformat(),
         "events": events,
+        "checkout_attempts": await checkout_attempt_report(session, start, end),
         "requests": {str(status): int(count) for status, count in request_rows},
         "provider": {str(status): int(count) for status, count in provider_rows},
         "paid": {

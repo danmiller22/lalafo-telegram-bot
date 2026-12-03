@@ -390,7 +390,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (!offeredPlans.includes(plan)) return;
     telegramContext();
     selectedPlan = plan;
-    track("checkout_clicked");
+    const clickId = globalThis.crypto?.randomUUID?.();
+    track("checkout_clicked", clickId);
     tariffsView = false;
     paymentExpected = true;
     const navigation = ++navigationVersion;
@@ -417,7 +418,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       // suspend the WebView and lose the request, leaving no verification
       // button when the customer returns.
       checkoutStarted = true;
-      paymentStart = api("/miniapp/api/start", {{plan}});
+      paymentStart = api("/miniapp/api/start", {{plan, checkout_click_id: clickId}});
       const data = await paymentStart;
       render(data);
       if (data.status === "approved" || data.status === "unavailable" || data.status === "pending") return;
@@ -536,8 +537,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       await prepareCheckout(plan, true);
     }})().finally(() => {{ planSwitch = null; }});
   }}
-  function track(event) {{
-    if (initData && startParam) api("/miniapp/api/event", {{event}}).catch(() => {{}});
+  function track(event, clickId) {{
+    if (initData && startParam) api("/miniapp/api/event", {{event, checkout_click_id: clickId}}).catch(() => {{}});
   }}
   function selectPlan(plan) {{
     if (accessApproved || apartmentUnavailable || paymentOpening || !offeredPlans.includes(plan)) return;
