@@ -66,13 +66,21 @@ async def reserve_original(sessions,apartment):
         if ListingIndex(recent).contains(apartment_to_ad(apartment)):return None
         busy=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='publishing')) or 0)
         if busy:return None
-        queued=list((await session.scalars(select(ApartmentInventoryQueue).where(ApartmentInventoryQueue.apartment_id==apartment.id,ApartmentInventoryQueue.status=='queued'))).all())
-        for row in queued:
-            row.status='skipped';row.last_error='owned_original_reserved'
-        row=ApartmentInventoryQueue(apartment_id=apartment.id,scheduled_at=now,
-            window_key='profile-original:'+str(int(now.timestamp())),sequence=apartment.id,
-            status='uncertain',claimed_at=now,attempts=1)
-        session.add(row)
+        row = await session.scalar(select(ApartmentInventoryQueue).where(
+            ApartmentInventoryQueue.apartment_id == apartment.id).with_for_update())
+        if row is None:
+            row = ApartmentInventoryQueue(apartment_id=apartment.id)
+            session.add(row)
+        elif row.status in {"publishing", "uncertain"} or row.last_error == "watermarked_photos":
+            return None
+        row.scheduled_at = now
+        row.window_key = 'profile-original:' + str(int(now.timestamp()))
+        row.sequence = apartment.id
+        row.status = 'uncertain'
+        row.claimed_at = now
+        row.attempts = 1
+        row.published_at = None
+        row.last_error = None
         value={'state':'reserved','reserved_at':now.isoformat()}
         if marker:marker.value=value
         else:session.add(RentalFeedState(key='original_send:'+str(apartment.id),value=value))
@@ -176,9 +184,9 @@ async def original_from_catalog(own,mapped,repo,source,matcher,own_ids,settings,
     return next(iter(found.values())) if len(found)==1 else None
 
 
-async def scan_profile(runtime):
+async def scan_profile(runtime, *, requested=False):
     settings=runtime.workflow_data['settings'];repo=runtime.workflow_data['apartments'];sessions=repo.sessions
-    if not await claim_cycle(sessions,'profile_originals',interval=timedelta(hours=2),lease=timedelta(minutes=20),version=2):return
+    if not await claim_cycle(sessions,'profile_originals',interval=timedelta(hours=0 if requested else 2),lease=timedelta(minutes=20),version=2):return
     found=published=active=0
     matching_stats={"unavailable_originals":0}
     try:
@@ -218,7 +226,7 @@ async def scan_profile(runtime):
                     # exact-photo evidence. No phone is inferred from similarity.
                     from app.config import DEFAULT_SEARCH_URL
                     candidates=[]
-                    for page in range(page_start,page_start+12):
+                    for page in (range(1, 37) if requested else range(page_start, page_start + 12)):
                         if page not in search_cache:
                             search_cache[page]=await source.search(DEFAULT_SEARCH_URL.replace('/owner',''),page)
                         data=search_cache[page]
@@ -256,10 +264,13 @@ async def scan_profile(runtime):
         await finish_cycle(sessions,'profile_originals',{'profile_id':profile,'active_ads':active,'originals_found':found,'published':published,
             'search_pages':len(search_cache),'next_search_page':1 if page_start>=25 else page_start+12,
             'photo_matching':matcher.stats,**matching_stats})
+        return {"active": active, "matched": found, "published": published}
     except asyncio.CancelledError:raise
     except Exception as exc:
         await finish_cycle(sessions,'profile_originals',{'active_ads':active,'originals_found':found,'published':published},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Profile original scan failed: %s',type(exc).__name__)
+        if requested:
+            raise RuntimeError(f'Profile scan failed: {type(exc).__name__}') from None
 
 
 async def run_profile_originals(runtime):
