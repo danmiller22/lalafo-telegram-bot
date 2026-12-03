@@ -98,6 +98,24 @@ async def main() -> None:
                     session, start=now - timedelta(days=14), end=now - timedelta(days=7)
                 ),
             }
+            from app.models import AccessDelivery, RevenueEvent
+            delivery = AccessDelivery
+            opened = select(RevenueEvent.id).where(
+                RevenueEvent.request_id == delivery.request_id,
+                RevenueEvent.event_name.in_(["paid_contact_opened", "contact_delivered"]),
+            ).exists()
+            rows = await session.execute(
+                select(delivery.status, delivery.last_error, PaymentRequest.plan,
+                       PaymentRequest.status, func.min(delivery.updated_at), func.max(delivery.updated_at),
+                       func.count(), func.count().filter(opened))
+                .outerjoin(PaymentRequest, PaymentRequest.id == delivery.request_id)
+                .where(delivery.status.in_(["pending", "sending", "uncertain"]))
+                .group_by(delivery.status, delivery.last_error, PaymentRequest.plan, PaymentRequest.status)
+            )
+            for status, error, plan, payment, first, last, count, opened_count in rows:
+                print("DELIVERY_AUDIT=" + json.dumps(dict(status=status, error=error, plan=plan,
+                    payment_status=payment, first=first.isoformat(), last=last.isoformat(),
+                    count=count, open_or_delivered=opened_count)))
         from app.analytics import cohort_report
         result["cohorts_v2"] = await cohort_report(sessions, now=now)
         print("PAYMENT_FUNNEL_AUDIT=" + json.dumps(result, ensure_ascii=False, sort_keys=True))
