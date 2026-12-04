@@ -314,4 +314,5 @@ def test_full_reserve_still_searches_fresh_central_offers():
     assert any('/square-ala-too?' in route for route, _ in full_plan)
     low_plan = list(refill_search_plan(19, 12))
     assert all((route, 2) in low_plan for route in CENTRAL_FRESH_ROUTES)
+    assert all((route, 6) in low_plan for route in CENTRAL_FRESH_ROUTES)
     assert any(page == 12 for _, page in low_plan)

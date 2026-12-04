@@ -26,7 +26,7 @@ CENTRAL_FRESH_ROUTES = tuple(
     for district in (
         'filarmoniya', 'bishkek-park-trc', 'mossovet', 'tsum',
         'dordoi-plaza-shopping-center', 'zolotoj-kvadrat', 'manasabokonbaeva',
-        'bulvar-erkindik', 'square-ala-too',
+        'bulvar-erkindik', 'square-ala-too', 'vostok-5',
     )
 )
 
@@ -37,8 +37,11 @@ def refill_search_plan(queued, page_start):
     yield from ((route, 1) for route in CENTRAL_FRESH_ROUTES)
     if queued < 20:
         yield from ((route, 2) for route in CENTRAL_FRESH_ROUTES)
+        # Rotate one further page while stock is thin. Page one stays fresh.
+        depth = 3 + (page_start - 1) % 4
+        yield from ((route, depth) for route in CENTRAL_FRESH_ROUTES)
     if queued < 40:
-        yield from ((route, 1 if index == 0 else page_start)
+        yield from ((route, 1 if index < 5 else page_start)
                     for index, route in enumerate(INVENTORY_SEARCH_URLS))
 
 
@@ -102,7 +105,10 @@ async def refill(runtime):
                     try:
                         ad=parsed_public_ad(raw)
                         allowed,reason=_valid(ad,settings)
-                        if allowed:return ad if ad.photo_urls and ad.seller_type in {'owner','realtor'} else None
+                        if allowed:
+                            if ad.photo_urls and ad.seller_type in {'owner', 'realtor'}:
+                                return ad
+                            raise ValueError('SearchNeedsDetail')
                         if reason not in {'phone','rooms','wrong_category','wrong_city'}:return None
                         # Search params often contain only the district, not rooms.
                         if reason=='rooms' and ad.rooms:return None
@@ -132,6 +138,7 @@ async def refill(runtime):
                             price=int(raw.get('price') or 0)
                             if not 25000<=price<=RENT_MAX_PRICE:continue
                             raw_items.append(raw)
+                        stored_before_page = stored
                         for ad in await asyncio.gather(*(read(raw) for raw in raw_items)):
                             if ad is None or ListingIndex(accepted).contains(ad):continue
                             accepted.append(ad)
@@ -139,7 +146,7 @@ async def refill(runtime):
                             await apartments.set_availability(apartment.id, status="active",
                                 checked_at=datetime.now(timezone.utc), reason="public_feed_status_2")
                             stored+=1
-                        if stored:
+                        if stored > stored_before_page:
                             await InventoryRepository(sessions).schedule_period()
                         if stored>=60:break
         inventory=InventoryRepository(sessions)
