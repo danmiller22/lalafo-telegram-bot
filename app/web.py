@@ -704,7 +704,7 @@ async def _execute_queue_dispatch() -> int:
         # scheduler tick can continue with the durable queue.
         async with asyncio.timeout(120):
             exit_code = await publish_one_due(
-                eligible_until=eligible_until, **pool_options
+                eligible_until=eligible_until, lane="ordinary", **pool_options
             )
     except TimeoutError:
         _apartment_scheduler_state.update(
@@ -774,24 +774,19 @@ async def _inventory_queue_status(*, whole_apartments_only: bool = False) -> tup
                     Apartment.rooms.in_(ALLOWED_ROOMS) if whole_apartments_only else True,
                 )
             )).one()
-            from app.promotions import publication_counts_in_window
-            from app.inventory import (
-                MAX_PUBLICATIONS_PER_DAY, PUBLICATION_SPACING_MINUTES,
-                publication_day_start, publication_window_open, next_publication_slot,
-            )
-            day_start = publication_day_start(now).astimezone(UTC)
-            counts = await publication_counts_in_window(session, day_start, day_start + timedelta(days=1))
+            from app.promotions import publication_counts_in_window, publications_in_window
+            from app.inventory import MAX_PUBLICATIONS_PER_DAY, is_central_batch_location, publication_window_open
+            counts = await publication_counts_in_window(session, day_start, tomorrow)
             published = counts.ordinary
             daily_limit_reached = published >= MAX_PUBLICATIONS_PER_DAY
             quiet_hours = not publication_window_open(now)
-            latest = counts.latest_ordinary
-            next_slot = next_publication_slot(now, published, latest)
+            events = await publications_in_window(session, day_start, tomorrow, include_external_repeats=False)
+            ordinary_last = next((event.published_at for event in events
+                                  if not is_central_batch_location(event.district)), None)
+            from app.inventory import as_utc
+            next_slot = as_utc(ordinary_last) + timedelta(minutes=10) if ordinary_last else now
             pace_reached = now < next_slot
-            slot_at = (
-                day_start + timedelta(days=1)
-                if daily_limit_reached or quiet_hours
-                else max(now, next_slot)
-            )
+            slot_at = tomorrow if daily_limit_reached or quiet_hours else max(now, next_slot)
             _apartment_scheduler_state.update(
                 daily_published_count=published,
                 daily_total_with_external_repeats=counts.total,
@@ -904,10 +899,10 @@ async def _run_hosted_apartment_scheduler() -> None:
     # Otherwise an old healthy-sized queue can survive a code update forever.
     await _refill_saved_inventory()
     next_refill_at = datetime.now(UTC) + timedelta(minutes=DISCOVERY_RETRY_MINUTES)
-    from app.rental_feed import run_rental_feed, run_telegram_feed
+    from app.rental_feed import run_central_feed, run_rental_feed, run_telegram_feed
     from app.profile_originals import run_profile_originals
     collector_specs = [(run_rental_feed, "rental-feed"), (run_profile_originals, "profile-originals"),
-                       (run_telegram_feed, "telegram-feed")]
+                       (run_telegram_feed, "telegram-feed"), (run_central_feed, "central-feed")]
     collectors = [asyncio.create_task(fn(_bot_runtime), name=name) for fn, name in collector_specs]
     try:
         while True:
@@ -1444,7 +1439,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve"])
+                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(
@@ -1496,7 +1491,7 @@ async def health() -> JSONResponse:
             "lalafo_auto_reply": auto_reply,
             "publication_policy": {
                 "daily_target": MAX_PUBLICATIONS_PER_DAY, "max_rent_price": RENT_MAX_PRICE, "start": "05:00", "end": "02:00",
-                "timezone": "Asia/Bishkek", "spacing_minutes": PUBLICATION_SPACING_MINUTES, "watermark_check": False,
+                "timezone": "Asia/Bishkek", "spacing_minutes": 10, "central_batch_interval_hours": 2, "watermark_check": False,
                 "repeat_after_hours": 72, "allowed_sources": ["lalafo.kg", "t.me"],
                 "feed_runner": "koyeb", "minimum_reserve": 20,
                 "selection_priority": "named_center_then_value_then_price",

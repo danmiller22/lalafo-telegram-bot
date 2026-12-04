@@ -74,17 +74,20 @@ async def finish_cycle(sessions,key,result,*,error=None):
         else:session.add(RentalFeedState(key=key,value=value))
 
 
-async def refill(runtime):
+async def refill(runtime, *, central_only=False):
     settings=runtime.workflow_data['settings']
     apartments=runtime.workflow_data['apartments']
     sessions=apartments.sessions
     async with sessions() as session:
         before=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
-    interval=timedelta(minutes=2 if before<20 else 10)
-    if not await claim_cycle(sessions,'primary_feed',interval=interval,version=3):return
+    key = "central_feed" if central_only else "primary_feed"
+    interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
+    lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=3):
+        return
     async with sessions() as session:
-        previous=await session.get(RentalFeedState,'primary_feed')
-        page_start=int(previous.value.get('next_page',1))
+        previous = await session.get(RentalFeedState, key)
+        page_start = int(previous.value.get('next_page', 1))
     stored=pages=details=0
     queued = before
     try:
@@ -93,7 +96,12 @@ async def refill(runtime):
         async with sessions() as session:
             queued=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
             known=set((await session.scalars(select(Apartment.lalafo_id).where(Apartment.last_seen_at>=datetime.now(timezone.utc)-timedelta(hours=2)))).all())
-        search_plan = tuple(refill_search_plan(queued, page_start))
+        if central_only:
+            depths = (1, 2, 3 + (page_start - 1) % 4)
+            search_plan = tuple((route, depth) for depth in depths for route in CENTRAL_FRESH_ROUTES)
+        else:
+            search_plan = tuple((route, depth) for route, depth in refill_search_plan(queued, page_start)
+                                if route not in CENTRAL_FRESH_ROUTES)
         if search_plan:
             seen=set(known)
             accepted=[]
@@ -157,10 +165,20 @@ async def refill(runtime):
         async with sessions() as session:
             reserve=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=="queued")) or 0)
         if boundary<=now+timedelta(hours=6) or reserve<20:await inventory.schedule_period(now=boundary)
-        await finish_cycle(sessions,'primary_feed',{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)})
+        dispatch_result = None
+        dispatch_stats = {"published": 0} if central_only else {}
+        if central_only:
+            from scripts.publish_inventory import run
+            async with asyncio.timeout(1800):
+                dispatch_result = await run(sessions=sessions, lane="central", batch_limit=100, stats=dispatch_stats)
+        await finish_cycle(sessions, key, {
+            'stored': stored, 'search_pages': pages, 'detail_requests': details,
+            'dispatch_exit_code': dispatch_result, **dispatch_stats,
+            'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
+        }, error="CentralDispatchFailed" if dispatch_result else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,'primary_feed',{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 
@@ -169,6 +187,18 @@ async def run_rental_feed(runtime):
         try:await refill(runtime)
         except asyncio.CancelledError:raise
         except Exception as exc:logger.error('Hosted refill recovered: %s',type(exc).__name__)
+        await asyncio.sleep(60)
+
+
+async def run_central_feed(runtime):
+    while True:
+        try:
+            if publication_window_open(datetime.now(timezone.utc)):
+                await refill(runtime, central_only=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("Central rental pass failed: %s", type(exc).__name__)
         await asyncio.sleep(60)
 
 
