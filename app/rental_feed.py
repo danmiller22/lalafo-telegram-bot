@@ -83,7 +83,7 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=3):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 3):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
@@ -97,7 +97,8 @@ async def refill(runtime, *, central_only=False):
             queued=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
             known=set((await session.scalars(select(Apartment.lalafo_id).where(Apartment.last_seen_at>=datetime.now(timezone.utc)-timedelta(hours=2)))).all())
         if central_only:
-            depths = (1, 2, 3 + (page_start - 1) % 4)
+            start_depth = 3 + ((page_start - 1) % 4) * 4
+            depths = (1, 2, *range(start_depth, start_depth + 4))
             search_plan = tuple((route, depth) for depth in depths for route in CENTRAL_FRESH_ROUTES)
         else:
             search_plan = tuple((route, depth) for route, depth in refill_search_plan(queued, page_start)
