@@ -75,3 +75,38 @@ async def test_failed_or_uncertain_future_reservations_are_never_borrowed(reposi
     async with sessions.begin() as s:
         q=await s.get(ApartmentInventoryQueue,qid);q.last_error=None;q.status='uncertain'
     assert await InventoryRepository(sessions).claim_due(now=now) is None
+
+
+@pytest.mark.asyncio
+async def test_central_batch_and_ordinary_stream_use_separate_clocks(repositories):
+    apartments, _, sessions = repositories
+    start = as_utc(publication_day_start(datetime.now(timezone.utc)))
+    now = start + timedelta(hours=5)
+    east, east_queue = await future_row(apartments, sessions, now, lalafo_id=661001,
+        district="Восток-5 мкр", phone="+996555661001", photo_urls=["https://img/east"])
+    _, another_central = await future_row(apartments, sessions, now, lalafo_id=661002,
+        district="Филармония", phone="+996555661002", photo_urls=["https://img/central"])
+    ordinary, ordinary_queue = await future_row(apartments, sessions, now, lalafo_id=661003,
+        district="7 мкр", phone="+996555661003", photo_urls=["https://img/ordinary"])
+    _, another_ordinary = await future_row(apartments, sessions, now, lalafo_id=661004,
+        district="8 мкр", phone="+996555661004", photo_urls=["https://img/ordinary2"])
+    inventory = InventoryRepository(sessions)
+
+    # The separate batch may send central listings consecutively.
+    for index in range(2):
+        claimed = await inventory.claim_due(now=now, lane="central")
+        assert claimed.id in (east_queue, another_central)
+        async with sessions.begin() as session:
+            queue = await session.get(ApartmentInventoryQueue, claimed.id)
+            queue.status, queue.published_at = "published", now
+        await apartments.mark_published(claimed.apartment_id, chat_id=-1001, message_id=66101 + index,
+                                        acknowledged_at=now)
+    claimed = await inventory.claim_due(now=now, lane="ordinary")
+    assert claimed.id in (ordinary_queue, another_ordinary)
+    async with sessions.begin() as session:
+        queue = await session.get(ApartmentInventoryQueue, claimed.id)
+        queue.status, queue.published_at = "published", now
+    await apartments.mark_published(claimed.apartment_id, chat_id=-1001, message_id=66103,
+                                    acknowledged_at=now)
+    assert await inventory.claim_due(now=now + timedelta(minutes=9), lane="ordinary") is None
+    assert await inventory.claim_due(now=now + timedelta(minutes=10), lane="ordinary") is not None

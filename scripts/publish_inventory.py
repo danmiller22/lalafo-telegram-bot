@@ -81,6 +81,9 @@ async def run(
     eligible_until: datetime | None = None,
     _remaining_skips: int = MAX_TERMINAL_SKIPS_PER_RUN,
     sessions=None,
+    lane: str | None = None,
+    batch_limit: int = 1,
+    stats: dict | None = None,
 ) -> int:
     """Claim due cards until one is published, retryable, or none remain."""
     settings = get_settings()
@@ -92,8 +95,10 @@ async def run(
             await init_db(engine)
         inventory = InventoryRepository(sessions)
         apartments = ApartmentRepository(sessions)
-        for _ in range(max(0, _remaining_skips) + 1):
-            item = await inventory.claim_due(eligible_until=eligible_until)
+        sent = 0
+        for _ in range(max(0, _remaining_skips) + batch_limit):
+            claim_options = {"lane": lane} if lane else {}
+            item = await inventory.claim_due(eligible_until=eligible_until, **claim_options)
             if item is None:
                 return 0
             try:
@@ -117,8 +122,14 @@ async def run(
                 # retry_item preserves terminal acknowledgements.
                 await inventory.retry_item(item.id, error="DispatchCancelled")
                 raise
-            if result is not None:
-                return result
+            if result == 1:
+                return 1
+            if result == 0:
+                sent += 1
+                if stats is not None:
+                    stats["published"] = sent
+                if sent >= batch_limit:
+                    return 0
         return 0
     finally:
         if engine is not None:

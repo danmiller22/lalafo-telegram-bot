@@ -112,6 +112,11 @@ def next_publication_slot(now: datetime, published_count: int, last_sent: dateti
     return min(nominal, last_sent + gap)
 
 
+
+def is_central_batch_location(district: str | None) -> bool:
+    return central_location_rank(district) == 0 or "восток5" in normalized_district(district or "")
+
+
 def discovery_period_start(now: datetime | None = None) -> datetime:
     local = (now or datetime.now(timezone.utc)).astimezone(BISHKEK)
     if 2 <= local.hour < 5:
@@ -953,7 +958,7 @@ class InventoryRepository:
                 existing.last_error = None
             return len(planned)
 
-    async def _borrow_future_stock(self, session, *, now, day_end):
+    async def _borrow_future_stock(self, session, *, now, day_end, lane=None):
         """Move one eligible ordinary reservation into an otherwise empty due slot.
 
         Called under the same production claim lock, after the shared clock
@@ -984,6 +989,9 @@ class InventoryRepository:
             or_(Apartment.published_at.is_(None), Apartment.published_at > now-timedelta(hours=REPOST_AFTER_HOURS)),
         ))).all())
         index = ListingIndex(published)
+        if lane:
+            rows = [(q, a) for q, a in rows
+                    if is_central_batch_location(a.district) == (lane == "central")]
         valid = [(q, a) for q, a in rows if _valid(apartment_to_ad(a),get_settings())[0]
                  and not index.contains(apartment_to_ad(a))]
         if not valid:
@@ -1006,6 +1014,7 @@ class InventoryRepository:
         only_apartment_ids: set[int] | None = None,
         requested_only: bool = False,
         reservation_clock: datetime | None = None,
+        lane: str | None = None,
     ) -> ApartmentInventoryQueue | None:
         now = as_utc(now or datetime.now(timezone.utc))
         eligible_until = as_utc(eligible_until or now)
@@ -1112,16 +1121,18 @@ class InventoryRepository:
             # Ordinary requested promotions share this clock. Explicit two-hour
             # Lalafo repeats have their own schedule and cannot exhaust it.
             last_sent = max(publication_times, default=None)
-            if published_today >= expected_by_now and now < next_publication_slot(now, published_today, last_sent):
-                return None
-            catch_up = expected_by_now - published_today >= 3
-            gap_minutes = MIN_PUBLICATION_GAP_MINUTES
-            if catch_up:
+            if lane is None:
+                if published_today >= expected_by_now and now < next_publication_slot(now, published_today, last_sent):
+                    return None
+                if publication_times and last_sent > now - timedelta(minutes=MIN_PUBLICATION_GAP_MINUTES):
+                    return None
+            elif lane == "ordinary":
+                ordinary_times = [as_utc(row.published_at) for row in day_publications
+                                  if not is_central_batch_location(row.district)]
+                if ordinary_times and max(ordinary_times) > now - timedelta(minutes=10):
+                    return None
+            if lane is not None or expected_by_now - published_today >= 3:
                 eligible_until = max(eligible_until, (day_start_local + timedelta(hours=21)).astimezone(timezone.utc))
-            if publication_times and max(publication_times) > now - timedelta(
-                minutes=gap_minutes
-            ):
-                return None
             if published_today >= MAX_PUBLICATIONS_PER_DAY:
                 return None
             reserved_promotions = await queue_due_promotions(
@@ -1184,14 +1195,17 @@ class InventoryRepository:
                     district=row[1],
                 )
             ]
+            if lane:
+                due_rows = [row for row in due_rows if
+                            is_central_batch_location(row[1]) == (lane == "central")]
             if not due_rows and not requested_only and only_apartment_ids is None:
                 borrowed = None
                 if published_today >= MAX_PUBLICATIONS_PER_DAY - reserved_promotions:
                     reason = "slots_reserved_for_requested_cards"
-                elif now < next_publication_slot(now, published_today, last_sent):
+                elif lane is None and now < next_publication_slot(now, published_today, last_sent):
                     reason = "waiting_for_daily_slot"
                 else:
-                    borrowed = await self._borrow_future_stock(session, now=now, day_end=day_end)
+                    borrowed = await self._borrow_future_stock(session, now=now, day_end=day_end, lane=lane)
                     reason = "future_stock_claimed" if borrowed else "no_eligible_future_stock"
                 state = await session.get(RentalFeedState, "queue_reserve")
                 value = {"reason": reason, "checked_at": now.isoformat()}
