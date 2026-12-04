@@ -814,7 +814,9 @@ class InventoryRepository:
                     Apartment.active.is_(True),
                     Apartment.publication_status == "discovered",
                     Apartment.fingerprint.not_in(select(Apartment.fingerprint).where(
-                        Apartment.publication_status == "published")),
+                        Apartment.publication_status == "published",
+                        or_(Apartment.published_at.is_(None),
+                            Apartment.published_at > now - timedelta(hours=REPOST_AFTER_HOURS)))),
                     _supported_source_filter(),
                     func.json_array_length(Apartment.photo_urls) > 0,
                     Apartment.id.not_in(active_queue_ids),
@@ -861,10 +863,10 @@ class InventoryRepository:
                 Apartment.price, Apartment.phone, Apartment.photo_urls,
                 Apartment.published_at,
             )))).all())
-            published_index = ListingIndex(published)
-            fresh_stock = [item for item in fresh_stock if not published_index.contains(item)]
             reserve_seen = [ad for ad in published if ad.published_at is None
                             or as_utc(ad.published_at) > now - timedelta(hours=REPOST_AFTER_HOURS)]
+            published_index = ListingIndex(reserve_seen)
+            fresh_stock = [item for item in fresh_stock if not published_index.contains(item)]
             reserve_seen.extend(fresh_stock)
             unique_reserve = []
             for item in historical_stock:
