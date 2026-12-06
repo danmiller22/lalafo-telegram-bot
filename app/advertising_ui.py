@@ -14,7 +14,8 @@ _PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Размещение · Rentify</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://telegram.org">
+<script id="telegram-sdk" async src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root { font: 16px system-ui,sans-serif; color:#17243e; background:#f4f6fb; color-scheme:light; }
 * { box-sizing:border-box; }
@@ -63,12 +64,10 @@ a { color:#2455ce; }
 <button id="new" type="button" hidden>Новое объявление</button>
 </main>
 <script>
-const tg = window.Telegram?.WebApp;
-tg?.ready();
-tg?.expand();
+const telegram = () => window.Telegram?.WebApp;
 const el = id => document.getElementById(id);
 const initialKind = "__MODE__" || "rental";
-const key = initialKind === "search" ? "rentify_ad_search_placement" : "rentify_ad_placement";
+const storageKey = () => kind === "search" ? "rentify_ad_search_placement" : "rentify_ad_placement";
 function newDraft() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;
@@ -76,8 +75,8 @@ function newDraft() {
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
-let draft = localStorage.getItem(key) || newDraft();
-let kind = "rental", timer, busy = false, saved = null, reopened = false;
+let kind = initialKind, timer, busy = false, saved = null, reopened = false;
+let draft, preparedPhotos, statusRequest;
 const price = () => kind === "search" ? __SEARCH_PRICE__ : (el("seller").value === "owner" ? 100 : 200);
 function setKind(next) {
   kind = next;
@@ -93,16 +92,18 @@ el("seller").onchange = () => setKind(kind);
 for (const name of ["search", "rental"]) {
   el(name).onclick = () => {
     if (busy || name === kind) return;
-    location.replace("/advertise/" + name + location.search + location.hash);
+    activate(name);
   };
 }
 async function api(path, body = {}) {
+  const initData = telegram()?.initData;
+  if (!initData) throw new Error("Подождите загрузки Telegram или откройте форму из бота.");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch("/advertise/api/" + path, {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({init_data:tg?.initData || "", draft_id:draft, ...body}),
+      body:JSON.stringify({init_data:initData, draft_id:draft, ...body}),
       signal:controller.signal
     });
     const data = await response.json();
@@ -127,15 +128,22 @@ async function resize(file) {
     return canvas.toDataURL("image/jpeg", .78).split(",")[1];
   } finally { URL.revokeObjectURL(url); }
 }
+el("photos").onchange = () => {
+  const files = [...el("photos").files];
+  preparedPhotos = files.length <= 5
+    ? Promise.all(files.map(resize)).then(photos => ({photos}), error => ({error}))
+    : null;
+};
 function poll() {
   clearTimeout(timer);
   timer = setTimeout(() => refresh(true), 4000);
 }
 function render(data, repeat) {
   if (data.status === "missing") {
-    localStorage.removeItem(key);
+    localStorage.removeItem(storageKey());
     reopened = false;
     draft = newDraft();
+    el("form").hidden = false;
     return;
   }
   el("resume").hidden = data.status !== "awaiting_payment";
@@ -160,11 +168,20 @@ function lockDraft() {
   el("new").hidden = false;
 }
 async function refresh(repeat = false) {
-  if (document.hidden || !tg?.initData) return;
-  try { render(await api("status"), repeat); } catch (_) { if (repeat) poll(); }
+  if (document.hidden || busy || !telegram()?.initData || statusRequest === draft) return;
+  const requestedDraft = draft;
+  statusRequest = requestedDraft;
+  try {
+    const result = await api("status");
+    if (draft === requestedDraft && !busy) render(result, repeat);
+  } catch (_) {
+    if (repeat && draft === requestedDraft && !busy) poll();
+  } finally {
+    if (statusRequest === requestedDraft) statusRequest = undefined;
+  }
 }
 function openPayment(url) {
-  try { if (tg?.openLink) tg.openLink(url); else location.href = url; }
+  try { const tg = telegram(); if (tg?.openLink) tg.openLink(url); else location.href = url; }
   catch (_) { location.href = url; }
 }
 el("resume").onclick = async () => {
@@ -178,7 +195,7 @@ el("resume").onclick = async () => {
   } catch (e) { el("feedback").textContent = e.message; }
   finally { busy = false; el("resume").disabled = false; }
 };
-el("new").onclick = () => { localStorage.removeItem(key); location.reload(); };
+el("new").onclick = () => { localStorage.removeItem(storageKey()); el("form").reset(); preparedPhotos = null; activate(kind); };
 el("form").onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
@@ -189,12 +206,18 @@ el("form").onsubmit = async event => {
     if (!saved) {
       const files = [...el("photos").files];
       if (kind === "rental" && files.length > 5) throw new Error("Выберите не больше пяти фото.");
+      let photos = [];
+      if (kind === "rental") {
+        const result = preparedPhotos ? await preparedPhotos : {photos: await Promise.all(files.map(resize))};
+        if (result.error) throw result.error;
+        photos = result.photos;
+      }
       saved = {kind,seller_type:el("seller").value,rooms:el("rooms").value,
         district:el("district").value,budget:Number(el("budget").value), contact:el("contact").value,
         move_in:el("move-in").value,tenants:el("tenants").value,notes:el("notes").value,
-        photos:kind === "rental" ? await Promise.all(files.map(resize)) : []};
+        photos};
     }
-    localStorage.setItem(key, draft);
+    localStorage.setItem(storageKey(), draft);
     const result = await api("checkout", saved);
     if (result.payment_url) {
       lockDraft();
@@ -210,7 +233,31 @@ el("form").onsubmit = async event => {
     el("submit").textContent = "Оплатить " + price() + " сом";
   }
 };
-document.addEventListener("visibilitychange", () => { if (localStorage.getItem(key)) refresh(true); });
-setKind(initialKind);
-if (localStorage.getItem(key)) { reopened = true; refresh(true); }
+function activate(next) {
+  clearTimeout(timer);
+  setKind(next);
+  saved = null;
+  const stored = localStorage.getItem(storageKey());
+  draft = stored || newDraft();
+  reopened = Boolean(stored);
+  el("feedback").textContent = "";
+  for (const id of ["published", "resume", "new"]) el(id).hidden = true;
+  el("form").hidden = reopened;
+  if (reopened) refresh(true);
+}
+document.addEventListener("visibilitychange", () => { if (localStorage.getItem(storageKey())) refresh(true); });
+function connectTelegram() {
+  telegram()?.ready();
+  telegram()?.expand();
+  if (reopened) refresh(true);
+}
+activate(initialKind);
+if (telegram()) connectTelegram();
+else {
+  el("telegram-sdk").addEventListener("load", connectTelegram, {once:true});
+  el("telegram-sdk").addEventListener("error", () => {
+    el("form").hidden = false;
+    el("feedback").textContent = "Не удалось загрузить Telegram. Откройте форму заново.";
+  }, {once:true});
+}
 </script></body></html>"""
