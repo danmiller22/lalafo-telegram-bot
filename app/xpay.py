@@ -185,7 +185,10 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
             request = await session.scalar(select(WantedAd).where(WantedAd.id == wanted_ad_id).with_for_update())
             if request is None or request.status not in {'awaiting_payment', 'rejected'}:
                 raise XPayError('Search request unavailable')
-            amount, payer_id = WANTED_SEARCH_PRICE, request.telegram_user_id
+            from app.models import AdPlacement
+            placement = await session.scalar(select(AdPlacement).where(AdPlacement.wanted_ad_id == wanted_ad_id))
+            amount = placement.amount if placement is not None else WANTED_SEARCH_PRICE
+            payer_id = request.telegram_user_id
             predicate = XPayAttempt.wanted_ad_id == wanted_ad_id
         active = await session.scalar(select(XPayAttempt).where(predicate, XPayAttempt.expires_at > now,
             XPayAttempt.status.in_(['creating', 'waiting'])).order_by(XPayAttempt.id.desc()).limit(1))
@@ -217,6 +220,8 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
     base = settings.require_public_base_url()
     try:
         service_name, comments = CONTACT_SERVICE if request_id is not None else WANTED_SERVICE
+        if wanted_ad_id is not None and placement is not None and placement.kind == "rental":
+            service_name, comments = "Размещение квартиры Rentify", "Публикация объявления об аренде"
         if request_id is not None and request.plan == WEEKLY_PLAN:
             service_name, comments = 'Доступ на 7 дней Rentify', 'Оплата доступа Rentify на 7 дней'
         provider_id, url = await XPayClient(settings).create(amount=amount, payer_id=payer_id,

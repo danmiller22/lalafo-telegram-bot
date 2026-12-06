@@ -107,6 +107,18 @@ async def start_handler(
         else:
             await _show_main_menu(message, settings)
         return
+    if payload == "advertise":
+        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+        await state.clear()
+        await message.answer(
+            "Разместите квартиру или заявку на поиск в витрине Rentify.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="Открыть размещение",
+                    web_app=WebAppInfo(url=settings.require_public_base_url() + "/advertise"))
+            ]]),
+        )
+        return
     if payload == "want":
         await begin_wanted_form(message, state)
         return

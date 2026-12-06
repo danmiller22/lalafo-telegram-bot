@@ -57,6 +57,7 @@ def apartment_keyboard(
                 )
             ]
         )
+    rows.append([InlineKeyboardButton(text="Разместить жильё", url=f"{bot_url}?start=advertise")])
     rows.append(_support_row(support_url))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

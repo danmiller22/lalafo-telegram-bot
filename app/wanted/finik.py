@@ -70,6 +70,13 @@ async def apply_result(repository, payment_id, succeeded, amount):
 
 
 async def publish_paid(repository, settings, bot, ad_id):
+    from app.models import AdPlacement
+    async with repository.sessions() as session:
+        placement = await session.scalar(select(AdPlacement).where(AdPlacement.wanted_ad_id == ad_id))
+    if placement is not None and placement.kind == "rental":
+        from app.advertising import publish_rental
+        await publish_rental(repository, settings, bot, ad_id, placement)
+        return
     # Reserve before sending. Never blindly replay an uncertain Telegram send.
     async with repository.sessions.begin() as session:
         claim = await session.execute(update(WantedAd).where(WantedAd.id == ad_id,
