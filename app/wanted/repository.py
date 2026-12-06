@@ -5,7 +5,12 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models import WantedAd
+from app.models import AdPlacement, WantedAd
+
+
+rental_placement = select(AdPlacement.draft_key).where(
+    AdPlacement.wanted_ad_id == WantedAd.id, AdPlacement.kind == "rental"
+).exists()
 
 
 class WantedAdRepository:
@@ -55,6 +60,7 @@ class WantedAdRepository:
                 select(WantedAd).where(
                     WantedAd.id == ad_id,
                     WantedAd.telegram_user_id == user_id,
+                    ~rental_placement,
                 )
             )
             return result.scalar_one_or_none()
@@ -65,6 +71,7 @@ class WantedAdRepository:
                 select(WantedAd).where(
                     WantedAd.id == ad_id,
                     WantedAd.telegram_user_id == user_id,
+                    ~rental_placement,
                 )
             )
             ad = result.scalar_one_or_none()
@@ -169,7 +176,7 @@ class WantedAdRepository:
         async with self.sessions() as session:
             result = await session.execute(
                 select(WantedAd)
-                .where(WantedAd.telegram_user_id == user_id)
+                .where(WantedAd.telegram_user_id == user_id, ~rental_placement)
                 .order_by(WantedAd.created_at.desc())
                 .limit(limit)
             )

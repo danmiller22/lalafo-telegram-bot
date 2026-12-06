@@ -60,6 +60,7 @@ async def test_public_album_uses_fast_direct_telegram_urls() -> None:
     keyboard = bot.send_message.await_args.kwargs["reply_markup"]
     assert [button.text for row in keyboard.inline_keyboard for button in row] == [
         "Позвонить",
+        "Разместить жильё",
         "🛟 Техподдержка",
     ]
     assert "Актуально" not in card_call.kwargs["text"]

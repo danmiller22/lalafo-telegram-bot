@@ -634,3 +634,15 @@ class AccessDelivery(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default='pending')
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_error: Mapped[str | None] = mapped_column(String(64))
+
+
+class AdPlacement(Base):
+    """Immutable data of a placement started in the advertising Mini App."""
+
+    __tablename__ = "ad_placements"
+    draft_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    wanted_ad_id: Mapped[int] = mapped_column(ForeignKey("wanted_ads.id", ondelete="CASCADE"), unique=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    seller_type: Mapped[str | None] = mapped_column(String(16))
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    photos: Mapped[list] = mapped_column(JSON, nullable=False)
