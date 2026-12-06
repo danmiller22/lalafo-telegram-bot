@@ -76,7 +76,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>{safe_title}</title>
-  <script>
+  <script id="ad-entry">
     (() => {{
       const query = new URLSearchParams(location.search);
       const fragment = new URLSearchParams(location.hash.slice(1));
@@ -180,7 +180,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
 </main>
 <script>
 (() => {{
-  if (document.documentElement.hidden) return;
+  if (document.documentElement?.hidden) return;
   const query = new URLSearchParams(location.search);
   const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
   const el = id => document.getElementById(id);
