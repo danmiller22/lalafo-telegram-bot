@@ -33,6 +33,7 @@ from app.payments.service import PaymentService
 from app.security import TokenSigner
 from app.support.handlers import begin_support
 from app.showcase import ShowcaseService
+from app.telegram.ad_links import ad_mini_app_url
 from app.telegram.formatting import is_confirmed_owner, format_apartment
 from app.telegram.keyboards import (
     apartment_keyboard,
@@ -42,7 +43,6 @@ from app.telegram.keyboards import (
 )
 from app.telegram.private_delivery import send_private_contact
 from app.wanted.keyboards import main_menu_keyboard
-from app.wanted.handlers import begin_wanted_form
 from app.terms import PRIVACY_TEXT, TermsConsentRepository
 
 logger = logging.getLogger(__name__)
@@ -71,6 +71,7 @@ async def _show_main_menu(message: Message, settings: Settings) -> None:
         "Выберите квартиру в витрине и нажмите «Позвонить».",
         reply_markup=main_menu_keyboard(
             settings.support_bot_url,
+            bot_username=settings.telegram_bot_username,
             include_admin=bool(
                 message.from_user
                 and settings.admin_user_id
@@ -107,20 +108,18 @@ async def start_handler(
         else:
             await _show_main_menu(message, settings)
         return
-    if payload == "advertise":
-        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+    if payload in {"advertise", "want"}:
+        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
         await state.clear()
+        kind = "search" if payload == "want" else "rental"
+        label = "Ищу квартиру" if kind == "search" else "Разместить жильё"
         await message.answer(
-            "Разместите квартиру или заявку на поиск в витрине Rentify.",
+            "Откройте форму объявления Rentify.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="Открыть размещение",
-                    web_app=WebAppInfo(url=settings.require_public_base_url() + "/advertise"))
+                InlineKeyboardButton(text=label, url=ad_mini_app_url(settings.telegram_bot_username, kind))
             ]]),
         )
-        return
-    if payload == "want":
-        await begin_wanted_form(message, state)
         return
     if payload == "support":
         await begin_support(message, state)

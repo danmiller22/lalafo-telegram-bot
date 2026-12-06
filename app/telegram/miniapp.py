@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl
 
 from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
 from app.terms import TERMS_TEXT
+from app.telegram.ad_links import AD_START_PARAMS
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,12 +69,26 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     # Script-safe JSON: configured public checkout URLs are not credentials.
     checkout_json = json.dumps(payment_urls or {}, ensure_ascii=True).replace("<", "\\u003c")
     prefetch_json = "true" if prefetch_checkout else "false"
+    ad_routes = json.dumps({param: f"/advertise/{kind}" for kind, param in AD_START_PARAMS.items()})
     return f"""<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>{safe_title}</title>
+  <script id="ad-entry">
+    (() => {{
+      const query = new URLSearchParams(location.search);
+      const fragment = new URLSearchParams(location.hash.slice(1));
+      const param = query.get("tgWebAppStartParam") || fragment.get("tgWebAppStartParam") ||
+        new URLSearchParams(query.get("tgWebAppData") || fragment.get("tgWebAppData")).get("start_param");
+      const routes = {ad_routes};
+      if (Object.prototype.hasOwnProperty.call(routes, param)) {{
+        document.documentElement.hidden = true;
+        location.replace(routes[param] + location.search + location.hash);
+      }}
+    }})();
+  </script>
   <script id="telegram-sdk" async src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {{ color-scheme: light; font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; font-optical-sizing: auto; --accent: #2455ce; --muted: #737579; --surface: #fff; }}
@@ -165,6 +180,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
 </main>
 <script>
 (() => {{
+  if (document.documentElement?.hidden) return;
   const query = new URLSearchParams(location.search);
   const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
   const el = id => document.getElementById(id);

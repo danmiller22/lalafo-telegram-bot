@@ -66,7 +66,7 @@ def test_callback_data_is_short_and_contains_no_phone():
     assert signer.verify_start_id("miniapp-apartment", payload) == 123456789
     assert group.inline_keyboard[0][0].text == "Позвонить"
     assert len(group.inline_keyboard) == 3
-    assert group.inline_keyboard[1][0].url == "https://t.me/arenda312bot?start=advertise"
+    assert group.inline_keyboard[1][0].url == "https://t.me/arenda312bot/access?startapp=rentify_ad_rental"
     assert group.inline_keyboard[2][0].text == "🛟 Техподдержка"
     assert all("start=search" not in (b.url or "") for row in group.inline_keyboard for b in row)
     assert all(

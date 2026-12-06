@@ -35,14 +35,18 @@ async def test_advertising_payment_is_server_priced_and_publishes_once(
     settings = Settings(xpay_client_id="id", xpay_client_secret="secret", xpay_service_uuid="uuid",
                         telegram_webhook_url="https://example.test/telegram/webhook",
                         showcase_card_interval_seconds=0)
-    user = SimpleNamespace(id=123, username="rent_advertiser", first_name="Client")
+    user = SimpleNamespace(id=123, username=None, first_name="Client")
     runtime = SimpleNamespace(workflow_data={"wanted_ads": repo})
     monkeypatch.setattr(advertising, "_context", lambda _: (settings, runtime, user))
     create = AsyncMock(return_value=("Provider-ads", "https://pay.xpay.kg/test"))
     monkeypatch.setattr(XPayClient, "create", create)
     draft = advertising.AdvertisingDraft(init_data="signed", draft_id=uuid4(), kind=kind,
-        seller_type=seller, rooms="1", district="Филармония", budget=32000,
+        seller_type=seller, rooms="1", district="Филармония", budget=32000, contact="0555 123 456",
         photos=[jpg()] if kind == "rental" else [])
+    with pytest.raises(HTTPException) as blocked:
+        await advertising.checkout(draft.model_copy(update={"contact": "0 (703) 108-500"}))
+    assert blocked.value.status_code == 400
+    create.assert_not_awaited()
     result = await advertising.checkout(draft)
     assert result["amount"] == fee
     assert create.await_args.kwargs["amount"] == fee
@@ -71,6 +75,7 @@ async def test_advertising_payment_is_server_priced_and_publishes_once(
     await publish_paid(repo, settings, bot, attempt.wanted_ad_id)
     state = await advertising.placement_status(draft)
     assert state["status"] == "published" and state["message_id"] == 100
+    assert "+996555123456" in bot.send_message.await_args_list[0].args[1].replace(" ", "")
     if kind == "rental":
         bot.send_photo.assert_awaited_once()
         bot.send_message.assert_awaited_once()

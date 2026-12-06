@@ -64,9 +64,11 @@ async def test_plain_start_shows_wanted_ad_button():
     state.clear.assert_awaited_once()
     markup = message.answer.await_args.kwargs["reply_markup"]
     assert markup.inline_keyboard[0][0].url == "https://t.me/rentifykg"
-    assert [row[0].callback_data for row in markup.inline_keyboard[1:]] == [
-        "menu:favorites", "menu:about", "wanted:new", "menu:mywanted", "menu:support", "menu:privacy"
+    assert [row[0].callback_data for row in markup.inline_keyboard if row[0].callback_data] == [
+        "menu:favorites", "menu:about", "menu:mywanted", "menu:support", "menu:privacy"
     ]
+    assert markup.inline_keyboard[3][0].url.endswith("/access?startapp=rentify_ad_search")
+    assert markup.inline_keyboard[4][0].url.endswith("/access?startapp=rentify_ad_rental")
     assert all(not (button.callback_data or "").startswith("matching:")
                for row in markup.inline_keyboard for button in row)
 
@@ -331,7 +333,7 @@ async def test_malformed_apartment_start_link_falls_back_to_main_menu():
 
 
 @pytest.mark.asyncio
-async def test_wanted_deep_link_starts_form_immediately():
+async def test_legacy_wanted_deep_link_points_to_search_mini_app():
     message = SimpleNamespace(
         text="/start want",
         from_user=SimpleNamespace(id=100),
@@ -349,8 +351,10 @@ async def test_wanted_deep_link_starts_form_immediately():
     )
 
     state.clear.assert_awaited_once()
-    state.set_state.assert_awaited_once()
-    assert "Сколько комнат вам нужно?" in message.answer.await_args.args[0]
+    state.set_state.assert_not_awaited()
+    assert message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0].url.endswith(
+        "/access?startapp=rentify_ad_search"
+    )
 
 
 @pytest.mark.asyncio

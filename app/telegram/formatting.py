@@ -5,6 +5,7 @@ from html import escape
 from app.lalafo.models import LalafoAd
 from app.models import Apartment
 from app.location import public_location
+from app.telegram.ad_links import ad_mini_app_url
 
 
 def format_money(value: int) -> str:
@@ -95,7 +96,7 @@ def format_public_apartment(
             text = escape(text)
         return text.rstrip()
     username = bot_username.lstrip("@")
-    url = f"https://t.me/{username}?start=want"
+    url = ad_mini_app_url(username, "search")
     action = "Подай заявку на поиск"
     apartment = format_apartment(ad)
     if wanted_deep_link:
