@@ -46,6 +46,7 @@ async def test_repair_restores_both_historical_and_latest_card_buttons(repositor
     calls = bot.edit_message_text.await_args_list
     assert {call.kwargs['message_id'] for call in calls} == ({100, 101, 102} if all_cards else {100, 101})
     for call in calls:
+        assert call.kwargs['link_preview_options'].is_disabled
         rows = call.kwargs['reply_markup'].inline_keyboard
         expected = 'Позвонить'
         assert rows[0][0].text == expected and '/access?startapp=' in rows[0][0].url

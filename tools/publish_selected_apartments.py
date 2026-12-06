@@ -19,7 +19,7 @@ from app.lalafo.models import PHONE_SOURCE_VERSION, LalafoAd
 from app.lalafo.parser import LalafoParseError
 from app.payments.repository import ApartmentRepository, ManagedLalafoSource
 from app.security import TokenSigner
-from app.telegram.formatting import is_confirmed_owner, format_public_apartment
+from app.telegram.formatting import NO_LINK_PREVIEW, is_confirmed_owner, format_public_apartment
 from app.telegram.keyboards import apartment_keyboard
 from app.telegram.publisher import TelegramPublishError, TelegramPublisher
 
@@ -496,6 +496,7 @@ async def run() -> int:
                         corrected_ad,
                         bot_username=settings.telegram_bot_username,
                     ),
+                    link_preview_options=NO_LINK_PREVIEW,
                     reply_markup=apartment_keyboard(
                         published_apartment.id,
                         phone=corrected_ad.phone, confirmed_owner=is_confirmed_owner(corrected_ad), signer=TokenSigner(callback_secret),
