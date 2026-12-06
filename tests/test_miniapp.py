@@ -91,7 +91,8 @@ def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
     assert "Выберите банк" not in html
     assert "Выберите доступ:" not in html
     assert '>Я оплатил(а)</button>' in html
-    assert 'automaticPayment ? "Проверить оплату"' in html
+    assert "Проверить оплату" not in html
+    assert 'show("access", waiting && data.status === "awaiting_receipt" && !automaticPayment)' in html
     assert 'Уже оплатил(а), но доступ не открылся' not in html
     assert "Доступ откроется автоматически" in html
     assert "Оплата через Finik" not in html

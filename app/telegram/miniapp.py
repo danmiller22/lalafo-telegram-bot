@@ -330,8 +330,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     show("pay-now", canPay);
     show("resume-payment", serverWaiting && tariffsView && !approved);
     updatePlanSelection();
-    show("access", waiting && data.status === "awaiting_receipt");
-    el("access").textContent = automaticPayment ? "Проверить оплату" : "Я оплатил(а)";
+    show("access", waiting && data.status === "awaiting_receipt" && !automaticPayment);
     show("reopen-payment", waiting && data.status === "awaiting_receipt");
     if (serverWaiting) startPaymentPolling();
     if (approved) {{
@@ -386,7 +385,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       message("");
       // Start the checkout in parallel with the session lookup instead of on click.
       if (prefetchCheckout) prepareCheckout(selectedPlan, true);
-      render(await api("/miniapp/api/session", {{}}));
+      render(await api("/miniapp/api/session", {{check_payment: true}}));
       sessionReady = true;
       el("pay-lifetime").disabled = false;
       el("pay-weekly").disabled = false;
@@ -590,11 +589,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     el("access").disabled = true;
     try {{
       if (paymentStart) await paymentStart;
-      if (automaticPayment) {{
-        render(await api("/miniapp/api/session", {{track_open: false, check_payment: true}}));
-      }} else {{
-        render(await api("/miniapp/api/access", {{}}));
-      }}
+      render(await api("/miniapp/api/access", {{}}));
     }} catch (error) {{
       if (error.status === 404) render({{status: "unavailable"}});
       else message(error.message);
