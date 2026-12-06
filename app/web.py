@@ -138,6 +138,7 @@ class MiniAppRequest(BaseModel):
     start_param: str
     plan: str | None = None
     track_open: bool = True
+    check_payment: bool = False
     checkout_click_id: UUID | None = None
 
 
@@ -1689,6 +1690,20 @@ async def telegram_mini_app() -> HTMLResponse:
 async def miniapp_session(payload: MiniAppRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
     settings, runtime, user, apartment_id = _miniapp_context(payload)
     result = await _miniapp_contact_status(runtime, user.id, apartment_id, payload.plan)
+    if result.status != "approved" and payload.check_payment and settings.xpay_auto_enabled:
+        from app.xpay import claim_contact_status_check, reconcile
+
+        sessions = runtime.workflow_data["payments"].sessions
+        try:
+            async with asyncio.timeout(4):
+                token = await claim_contact_status_check(sessions, user.id, apartment_id)
+                if token is not None:
+                    outcome, request_id, _ = await reconcile(sessions, settings, token)
+                    if outcome in {"approved", "already_paid"} and request_id is not None:
+                        background_tasks.add_task(_deliver_verified_finik_access, runtime, settings, request_id)
+                        result = await _miniapp_contact_status(runtime, user.id, apartment_id, payload.plan)
+        except Exception as exc:
+            logger.warning("XPAY customer status check unavailable: %s", type(exc).__name__)
     if result.status == "unavailable":
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1943,7 +1958,7 @@ async def _start_miniapp_checkout(payload, background_tasks, context):
                 plan=plan,
             )
         except Exception as exc:
-            logger.exception("Could not create XPAY checkout")
+            logger.warning("Could not create XPAY checkout: %s", type(exc).__name__)
             from app.analytics import record_event
             matching = runtime.workflow_data.get("matching")
             await record_event(getattr(matching, "sessions", None), user.id, "checkout_error",
@@ -2126,11 +2141,14 @@ async def xpay_check(token: str) -> Response:
     return Response(status_code=201)
 
 
-async def _reconcile_xpay(runtime, settings, token):
+async def _reconcile_xpay(runtime, settings, token, background_tasks=None):
     from app.xpay import reconcile
     outcome, request_id, wanted_id = await reconcile(runtime.workflow_data["payments"].sessions, settings, token)
     if outcome == "approved" and request_id is not None:
-        await _deliver_verified_finik_access(runtime, settings, request_id)
+        if background_tasks is None:
+            await _deliver_verified_finik_access(runtime, settings, request_id)
+        else:
+            background_tasks.add_task(_deliver_verified_finik_access, runtime, settings, request_id)
     elif outcome == "approved" and wanted_id is not None:
         from app.wanted.finik import publish_paid
         await publish_paid(runtime.workflow_data["wanted_ads"], settings, runtime.bot, wanted_id)
@@ -2138,13 +2156,13 @@ async def _reconcile_xpay(runtime, settings, token):
 
 
 @app.api_route("/xpay/webhook/{token}", methods=["GET", "POST"], include_in_schema=False)
-async def xpay_webhook(token: str) -> dict[str, str]:
+async def xpay_webhook(token: str, background_tasks: BackgroundTasks) -> dict[str, str]:
     # Callback content is untrusted; only the authenticated XPAY status is authoritative.
     settings, runtime = get_settings(), _bot_runtime
     if runtime is None or not settings.xpay_auto_enabled:
         raise HTTPException(status_code=503)
     try:
-        outcome = await _reconcile_xpay(runtime, settings, token)
+        outcome = await _reconcile_xpay(runtime, settings, token, background_tasks)
     except Exception as exc:
         logger.warning("XPAY verification failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503) from exc

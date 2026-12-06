@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text, update
 
 from app.models import PaymentRequest, WantedAd, WantedPayment, XPayAttempt
 from app.payment_plans import OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
@@ -145,17 +145,19 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
     now = datetime.now(UTC)
     async with sessions.begin() as session:
         if request_id is not None:
+            payer_id = await session.scalar(select(PaymentRequest.telegram_user_id).where(PaymentRequest.id == request_id))
+            if payer_id is None:
+                raise XPayError('Payment request unavailable')
+            # Take the account lock before locking any checkout request row.
+            if session.bind.dialect.name == 'postgresql':
+                await session.execute(text('SELECT pg_advisory_xact_lock(:namespace, :user_id)'),
+                    {'namespace': 1481654617, 'user_id': int(payer_id) % 2147483647})
             request = await session.scalar(select(PaymentRequest).where(PaymentRequest.id == request_id).with_for_update())
             if request is None or request.plan not in OFFERED_CONTACT_PLANS or request.status == 'approved':
                 raise XPayError('Payment request unavailable')
             if expected_plan is not None and request.plan != expected_plan:
                 raise XPayError('Checkout tariff changed; refresh the selected tariff')
-            amount, payer_id = plan_price(request.plan), request.telegram_user_id
-            # A customer can open several apartment cards at once. Serialize
-            # these checkouts and reuse the same account-wide payment link.
-            if session.bind.dialect.name == 'postgresql':
-                await session.execute(text('SELECT pg_advisory_xact_lock(:namespace, :user_id)'),
-                    {'namespace': 1481654617, 'user_id': int(payer_id) % 2147483647})
+            amount = plan_price(request.plan)
             account_requests = select(PaymentRequest.id).where(PaymentRequest.telegram_user_id == payer_id)
             other_active = await session.scalar(select(XPayAttempt.id).where(
                 XPayAttempt.request_id.in_(account_requests),
@@ -198,6 +200,11 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
             if active.payment_url:
                 if request_id is not None:
                     request.created_at = active.created_at
+                    if request.status == 'awaiting_receipt' and active.request_id != request_id:
+                        # XPAY validates the original request when a QR is reused.
+                        await session.execute(update(PaymentRequest).where(
+                            PaymentRequest.id == active.request_id, PaymentRequest.status == 'prepared',
+                        ).values(status='awaiting_receipt'))
                 return active.payment_url, utc(active.expires_at)
             raise XPayError('Checkout is being prepared')
         previous = await session.scalar(select(XPayAttempt).where(predicate,
@@ -251,6 +258,32 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
             session.add(WantedPayment(wanted_ad_id=wanted_ad_id, provider_payment_id=provider_id,
                 status='created', payment_url=url, created_at=now))
     return url, utc(expires)
+
+
+async def claim_contact_status_check(sessions, user_id, apartment_id):
+    """Reserve a recent, opened account checkout for an immediate status check."""
+    now = datetime.now(UTC)
+    async with sessions.begin() as session:
+        attempt = await session.scalar(
+            select(XPayAttempt).join(PaymentRequest, XPayAttempt.request_id == PaymentRequest.id)
+            .where(
+                PaymentRequest.telegram_user_id == user_id,
+                PaymentRequest.status == 'awaiting_receipt',
+                XPayAttempt.status == 'waiting',
+                XPayAttempt.provider_id.is_not(None),
+                XPayAttempt.expires_at >= now - timedelta(days=2),
+                (XPayAttempt.last_checked_at.is_(None) |
+                 (XPayAttempt.last_checked_at < now - timedelta(seconds=5))),
+            )
+            .order_by(case((PaymentRequest.apartment_id == apartment_id, 0), else_=1),
+                      XPayAttempt.id.desc())
+            .limit(1)
+            .with_for_update(of=XPayAttempt, skip_locked=True)
+        )
+        if attempt is None:
+            return None
+        attempt.last_checked_at = now
+        return attempt.token
 
 
 async def reconcile(sessions, settings, token):

@@ -330,8 +330,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     show("pay-now", canPay);
     show("resume-payment", serverWaiting && tariffsView && !approved);
     updatePlanSelection();
-    show("access", waiting && data.status === "awaiting_receipt" && !automaticPayment);
-    el("access").textContent = "Я оплатил(а)";
+    show("access", waiting && data.status === "awaiting_receipt");
+    el("access").textContent = automaticPayment ? "Проверить оплату" : "Я оплатил(а)";
     show("reopen-payment", waiting && data.status === "awaiting_receipt");
     if (serverWaiting) startPaymentPolling();
     if (approved) {{
@@ -430,7 +430,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
         if (checkoutPreparation[plan]) await checkoutPreparation[plan];
       }}
       if (navigation !== navigationVersion || accessApproved || apartmentUnavailable) return;
-      const readyUrl = paymentUrls[plan];
       // Persist the checkout before leaving Telegram. Opening XPAY first can
       // suspend the WebView and lose the request, leaving no verification
       // button when the customer returns.
@@ -441,7 +440,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       if (data.status === "approved" || data.status === "unavailable" || data.status === "pending") return;
       startPaymentPolling();
       if (navigation !== navigationVersion) return;
-      const targetUrl = data.payment_url || readyUrl;
+      const targetUrl = data.payment_url;
       if (!targetUrl) throw new Error("Не удалось открыть оплату. Попробуйте ещё раз.");
       const current = telegramContext();
       if (current && typeof current.openLink === "function") {{
@@ -478,13 +477,17 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     const poll = async () => {{
       if (version !== pollingVersion || document.hidden) return;
       try {{
-        const data = await api("/miniapp/api/session", {{track_open: false}});
+        const data = await api("/miniapp/api/session", {{track_open: false, check_payment: true}});
+        if (version !== pollingVersion) return;
         render(data);
         if (data.status === "approved" || data.status === "rejected" || data.status === "unavailable") {{
           if (version === pollingVersion) paymentPoll = null;
           return;
         }}
-      }} catch (_) {{}}
+      }} catch (error) {{
+        if (version !== pollingVersion) return;
+        if (error.status === 404) {{ render({{status: "unavailable"}}); return; }}
+      }}
       attempts += 1;
       if (version === pollingVersion && paymentExpected && !accessApproved && !document.hidden) paymentPoll = setTimeout(poll, attempts < 15 ? 2000 : 5000);
     }};
@@ -510,13 +513,17 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   }}
   el("back").onclick = goBack;
   el("resume-payment").onclick = () => {{ tariffsView = false; if (lastSession) render(lastSession); }};
+  function resumeSession() {{
+    if (document.hidden || accessApproved) return;
+    if (!sessionReady) {{ load(); return; }}
+    if (paymentExpected) startPaymentPolling(true);
+  }}
   document.addEventListener("visibilitychange", () => {{
-    if (document.hidden) {{ pausePaymentPolling(); return; }}
-    if (!accessApproved) {{
-      if (!sessionReady) {{ load(); return; }}
-      if (paymentExpected) startPaymentPolling(true);
-    }}
+    if (document.hidden) pausePaymentPolling();
+    else resumeSession();
   }});
+  window.addEventListener?.("pageshow", resumeSession);
+  window.addEventListener?.("focus", resumeSession);
   el("telegram-sdk").addEventListener("load", () => {{
     telegramContext();
     load();
@@ -583,8 +590,15 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     el("access").disabled = true;
     try {{
       if (paymentStart) await paymentStart;
-      render(await api("/miniapp/api/access", {{}}));
-    }} catch (error) {{ message(error.message); }}
+      if (automaticPayment) {{
+        render(await api("/miniapp/api/session", {{track_open: false, check_payment: true}}));
+      }} else {{
+        render(await api("/miniapp/api/access", {{}}));
+      }}
+    }} catch (error) {{
+      if (error.status === 404) render({{status: "unavailable"}});
+      else message(error.message);
+    }}
     finally {{ el("access").disabled = false; }}
   }};
   load();
