@@ -14,7 +14,7 @@ from app.database import create_engine_and_session
 from app.managed_cards import managed_bindings
 from app.models import Apartment, RequestedCardPublication, DailyFeaturedPublication
 from app.security import TokenSigner
-from app.telegram.formatting import format_public_apartment
+from app.telegram.formatting import NO_LINK_PREVIEW, format_public_apartment
 from app.telegram.keyboards import apartment_keyboard
 
 
@@ -101,6 +101,7 @@ async def run():
                                         message_id=message_id,
                                         text=text,
                                         parse_mode='HTML',
+                                        link_preview_options=NO_LINK_PREVIEW,
                                         reply_markup=markup,
                                     )
                                 except TelegramBadRequest as exc:

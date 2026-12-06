@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from html import escape
 
+from aiogram.types import LinkPreviewOptions
+
 from app.lalafo.models import LalafoAd
 from app.models import Apartment
 from app.location import public_location
 from app.telegram.ad_links import ad_mini_app_url
+
+
+NO_LINK_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 
 def format_money(value: int) -> str:

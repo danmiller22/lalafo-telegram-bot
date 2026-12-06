@@ -9,7 +9,7 @@ from aiogram.types import InputMediaPhoto, URLInputFile
 
 from app.lalafo.phone import display_phone
 from app.models import Apartment
-from app.telegram.formatting import (
+from app.telegram.formatting import NO_LINK_PREVIEW, (
     format_apartment,
     format_showcase_apartment,
     is_confirmed_owner,
@@ -163,7 +163,7 @@ async def send_private_public_card(
         except Exception as exc:
             logger.warning("Could not deliver duplicate apartment photo: %s", type(exc).__name__)
     await _send_required_photos(bot, user_id=user_id, photo_urls=urls)
-    await bot.send_message(user_id, text, reply_markup=keyboard)
+    await bot.send_message(user_id, text, reply_markup=keyboard, link_preview_options=NO_LINK_PREVIEW)
 
 
 async def send_matching_card(

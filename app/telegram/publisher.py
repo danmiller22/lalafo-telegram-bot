@@ -11,7 +11,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboar
 
 from app.lalafo.models import LalafoAd
 from app.security import TokenSigner
-from app.telegram.formatting import is_confirmed_owner, format_public_apartment, is_supported_source
+from app.telegram.formatting import NO_LINK_PREVIEW, is_confirmed_owner, format_public_apartment, is_supported_source
 from app.telegram.keyboards import apartment_keyboard
 
 from app.listing_policy import RENT_MAX_PRICE, PUBLIC_ROOMS, author_policy_eligible
@@ -272,6 +272,7 @@ class TelegramPublisher:
                     archived=archived,
                 ),
                 parse_mode="HTML",
+                link_preview_options=NO_LINK_PREVIEW,
                 reply_markup=reply_markup if reply_markup is not None else apartment_keyboard(
                     apartment_id,
                     phone=ad.phone, confirmed_owner=is_confirmed_owner(ad), signer=self.signer,

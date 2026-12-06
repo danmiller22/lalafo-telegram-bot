@@ -9,7 +9,7 @@ from app.database import create_engine_and_session
 from app.models import Apartment,ApartmentInventoryQueue
 from app.lalafo.exclusions import is_excluded_contact
 from app.location import public_location
-from app.telegram.formatting import format_public_apartment,is_confirmed_owner
+from app.telegram.formatting import NO_LINK_PREVIEW, format_public_apartment,is_confirmed_owner
 from app.telegram.keyboards import apartment_keyboard
 from app.security import TokenSigner
 
@@ -38,7 +38,7 @@ async def main():
             for attempt in range(2):
                 try:
                     await bot.edit_message_text(chat_id=a.telegram_chat_id,message_id=a.telegram_message_id,
-                        text=format_public_apartment(a,bot_username=settings.telegram_bot_username,wanted_deep_link=True,archived=archived),parse_mode='HTML',**kwargs)
+                        text=format_public_apartment(a,bot_username=settings.telegram_bot_username,wanted_deep_link=True,archived=archived),parse_mode='HTML',link_preview_options=NO_LINK_PREVIEW,**kwargs)
                     stats['locations_updated']+=1;break
                 except TelegramRetryAfter as exc:
                     if attempt:stats['edit_errors']+=1;break

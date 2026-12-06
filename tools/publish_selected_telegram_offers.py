@@ -17,7 +17,7 @@ from app.lalafo.models import LalafoAd
 from app.models import Apartment
 from app.payments.repository import ApartmentRepository
 from app.security import TokenSigner
-from app.telegram.formatting import format_public_apartment, is_confirmed_owner
+from app.telegram.formatting import NO_LINK_PREVIEW, format_public_apartment, is_confirmed_owner
 from app.telegram.keyboards import apartment_keyboard
 from app.telegram.sources import parse_telegram_apartments
 
@@ -112,6 +112,7 @@ async def publish_with_uploaded_photos(
             chat_id,
             format_public_apartment(ad, bot_username=bot_username, wanted_deep_link=True),
             parse_mode="HTML",
+            link_preview_options=NO_LINK_PREVIEW,
             reply_markup=apartment_keyboard(
                 apartment_id,
                 phone=ad.phone,
