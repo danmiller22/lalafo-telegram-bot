@@ -9,7 +9,8 @@ from aiogram.types import InputMediaPhoto, URLInputFile
 
 from app.lalafo.phone import display_phone
 from app.models import Apartment
-from app.telegram.formatting import NO_LINK_PREVIEW, (
+from app.telegram.formatting import (
+    NO_LINK_PREVIEW,
     format_apartment,
     format_showcase_apartment,
     is_confirmed_owner,
