@@ -5,8 +5,7 @@ from app.payment_plans import WANTED_SEARCH_PRICE
 def html(kind=None):
     return (_PAGE.replace("__SEARCH_PRICE__", str(WANTED_SEARCH_PRICE))
             .replace("__MODE__", kind or "")
-            .replace("__HEADING__", {"rental": "Сдаю квартиру", "search": "Ищу квартиру"}.get(kind, "Разместить объявление"))
-            .replace("__TABS_HIDDEN__", "hidden" if kind else ""))
+            .replace("__HEADING__", {"rental": "Сдаю квартиру", "search": "Ищу квартиру"}.get(kind, "Разместить объявление")))
 
 
 _PAGE = """<!doctype html>
@@ -22,11 +21,11 @@ _PAGE = """<!doctype html>
 main { max-width:480px; margin:auto; padding:24px 16px calc(24px + env(safe-area-inset-bottom)); }
 h1 { font-size:28px; margin:8px 0 18px; }
 .brand { color:#263a62; font-weight:750; }
-.tabs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
+.tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; margin:12px 0 16px; border-radius:14px; background:#e2e9f7; }
 button,input,textarea,select { font:inherit; }
 button { cursor:pointer; min-height:46px; border-radius:12px; padding:10px; }
-.tabs button { border:1px solid #c6cedd; background:white; color:#17243e; }
-.tabs [aria-pressed=true] { border:2px solid #2455ce; background:#eaf0ff; }
+.tabs button { border:0; background:transparent; color:#17243e; font-weight:650; }
+.tabs [aria-pressed=true] { background:#2455ce; color:white; }
 form { display:grid; gap:12px; }
 label { display:grid; gap:5px; font-size:14px; font-weight:600; }
 input,select,textarea { width:100%; border:1px solid #c6cedd; border-radius:10px; padding:11px; background:white; color:#17243e; min-height:44px; }
@@ -40,11 +39,11 @@ a { color:#2455ce; }
 </head><body>
 <main>
 <div class="brand">Rentify</div>
-<h1>__HEADING__</h1>
-<div class="tabs" aria-label="Тип объявления" __TABS_HIDDEN__>
-<button type="button" id="rental" aria-pressed="true">Сдаю квартиру</button>
-<button type="button" id="search" aria-pressed="false">Ищу квартиру</button>
+<div class="tabs" role="group" aria-label="Тип объявления">
+<button type="button" id="search" aria-pressed="false">Ищу</button>
+<button type="button" id="rental" aria-pressed="true">Сдаю</button>
 </div>
+<h1>__HEADING__</h1>
 <form id="form">
 <label id="seller-row">Кто сдаёт<select id="seller"><option value="owner">Собственник</option><option value="realtor">Риелтор</option></select></label>
 <label>Комнаты<select id="rooms"><option value="studio">Студия</option><option value="1" selected>1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4+">4 и больше</option></select></label>
@@ -91,7 +90,12 @@ function setKind(next) {
   el("submit").textContent = "Оплатить " + price() + " сом";
 }
 el("seller").onchange = () => setKind(kind);
-for (const name of ["search", "rental"]) el(name).onclick = () => setKind(name);
+for (const name of ["search", "rental"]) {
+  el(name).onclick = () => {
+    if (busy || name === kind) return;
+    location.replace("/advertise/" + name + location.search + location.hash);
+  };
+}
 async function api(path, body = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
@@ -153,7 +157,6 @@ function render(data, repeat) {
 }
 function lockDraft() {
   el("form").hidden = true;
-  for (const name of ["search", "rental"]) el(name).disabled = true;
   el("new").hidden = false;
 }
 async function refresh(repeat = false) {
