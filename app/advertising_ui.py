@@ -46,7 +46,7 @@ a { color:#2455ce; }
 <button type="button" id="search" aria-pressed="false">Ищу квартиру</button>
 </div>
 <form id="form">
-<label id="seller-row">Кто сдаёт<select id="seller"><option value="owner">Собственник · 100 сом</option><option value="realtor">Риелтор · 200 сом</option></select></label>
+<label id="seller-row">Кто сдаёт<select id="seller"><option value="owner">Собственник</option><option value="realtor">Риелтор</option></select></label>
 <label>Комнаты<select id="rooms"><option value="studio">Студия</option><option value="1" selected>1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4+">4 и больше</option></select></label>
 <label>Район в Бишкеке<input id="district" required minlength="2" maxlength="80" placeholder="Например, Филармония"></label>
 <label><span id="budget-label">Аренда в месяц, сом</span><input id="budget" type="number" required min="1000" max="40000" inputmode="numeric"></label>
