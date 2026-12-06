@@ -5,16 +5,18 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from app.models import WantedAd
 from app.payment_plans import WANTED_SEARCH_PRICE
 from app.security import TokenSigner
+from app.telegram.ad_links import ad_mini_app_url
 
 
 def main_menu_keyboard(
-    support_url: str, *, include_admin: bool = False
+    support_url: str, *, include_admin: bool = False, bot_username: str = "arenda312bot"
 ) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="🏠 Смотреть квартиры", url="https://t.me/rentifykg")],
         [InlineKeyboardButton(text="❤️ Избранное", callback_data="menu:favorites")],
         [InlineKeyboardButton(text="💳 Доступ и тарифы", callback_data="menu:about")],
-        [InlineKeyboardButton(text="🔎 Разместить «Ищу квартиру»", callback_data="wanted:new")],
+        [InlineKeyboardButton(text="🔎 Разместить «Ищу квартиру»", url=ad_mini_app_url(bot_username, "search"))],
+        [InlineKeyboardButton(text="🏠 Разместить жильё", url=ad_mini_app_url(bot_username, "rental"))],
         [InlineKeyboardButton(text="📋 Мои заявки", callback_data="menu:mywanted")],
         [InlineKeyboardButton(text="🛟 Техподдержка", callback_data="menu:support")],
         [InlineKeyboardButton(text="🔒 Политика конфиденциальности", callback_data="menu:privacy")],

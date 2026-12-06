@@ -5,11 +5,11 @@ import re
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.security import TokenSigner
+from app.telegram.ad_links import MINI_APP_SHORT_NAME, ad_mini_app_url
 from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
 
 
-APARTMENT_KEYBOARD_VERSION = 22
-MINI_APP_SHORT_NAME = "access"
+APARTMENT_KEYBOARD_VERSION = 23
 
 
 def masked_contact_label(phone: str | None) -> str:
@@ -57,7 +57,7 @@ def apartment_keyboard(
                 )
             ]
         )
-    rows.append([InlineKeyboardButton(text="Разместить жильё", url=f"{bot_url}?start=advertise")])
+    rows.append([InlineKeyboardButton(text="Разместить жильё", url=ad_mini_app_url(bot_username, "rental"))])
     rows.append(_support_row(support_url))
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

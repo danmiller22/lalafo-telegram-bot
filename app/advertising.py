@@ -18,9 +18,11 @@ from sqlalchemy import select, text, update
 
 from app.config import get_settings
 from app.lalafo.exclusions import is_excluded_agency
+from app.lalafo.phone import display_phone, normalize_kg_phone
 from app.models import AdPlacement, WantedAd
 from app.payment_plans import WANTED_SEARCH_PRICE
 from app.telegram.miniapp import verify_telegram_init_data
+from app.telegram.ad_links import ad_mini_app_url
 
 router = APIRouter(prefix="/advertise")
 logger = logging.getLogger(__name__)
@@ -41,6 +43,7 @@ class AdvertisingDraft(AdvertisingSession):
     move_in: str = Field(default="", max_length=60)
     tenants: str = Field(default="", max_length=100)
     notes: str = Field(default="", max_length=400)
+    contact: str = Field(min_length=9, max_length=30)
     photos: list[str] = Field(default_factory=list, max_length=5)
 
 
@@ -89,6 +92,12 @@ async def screen():
     return html()
 
 
+@router.get("/{kind}", response_class=HTMLResponse, include_in_schema=False)
+async def selected_screen(kind: Literal["rental", "search"]):
+    from app.advertising_ui import html
+    return html(kind)
+
+
 @router.post("/api/status", include_in_schema=False)
 async def placement_status(payload: AdvertisingSession):
     _, runtime, user = _context(payload.init_data)
@@ -118,10 +127,15 @@ async def checkout(payload: AdvertisingDraft):
     settings, runtime, user = _context(payload.init_data)
     if not settings.xpay_auto_enabled:
         raise HTTPException(503, "XPAY временно недоступен.")
-    username = user.username or ""
-    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
-        raise HTTPException(400, "Укажите имя пользователя в настройках Telegram, чтобы вам могли написать.")
+    username = user.username if re.fullmatch(r"[A-Za-z0-9_]{5,32}", user.username or "") else None
+    try:
+        if not re.fullmatch(r"\+?[0-9\s().-]+", payload.contact.strip()):
+            raise ValueError("Invalid phone characters")
+        contact = normalize_kg_phone(payload.contact)
+    except ValueError:
+        raise HTTPException(400, "Введите номер телефона Кыргызстана для связи.") from None
     if not payload.district.strip() or is_excluded_agency(SimpleNamespace(
+        phone=contact,
         source_description=" ".join((payload.district, payload.notes, payload.tenants, payload.move_in))
     )):
         raise HTTPException(400, "Проверьте район и описание объявления.")
@@ -146,7 +160,7 @@ async def checkout(payload: AdvertisingDraft):
             ad = WantedAd(telegram_user_id=user.id, username=username, first_name=user.first_name,
                          rooms=payload.rooms, district=payload.district.strip(), budget=payload.budget,
                          move_in=payload.move_in.strip(), tenants=payload.tenants.strip(),
-                         notes=payload.notes.strip(), contact=f"@{username}", status="awaiting_payment")
+                         notes=payload.notes.strip(), contact=contact, status="awaiting_payment")
             session.add(ad)
             await session.flush()
             amount = RENTAL_FEES[payload.seller_type] if payload.kind == "rental" else WANTED_SEARCH_PRICE
@@ -156,8 +170,8 @@ async def checkout(payload: AdvertisingDraft):
         else:
             placement, ad = row
             expected_amount = RENTAL_FEES[payload.seller_type] if payload.kind == "rental" else WANTED_SEARCH_PRICE
-            if (placement.kind, placement.amount, ad.budget, ad.rooms, ad.district) != (
-                payload.kind, expected_amount, payload.budget, payload.rooms, payload.district.strip()
+            if (placement.kind, placement.amount, ad.budget, ad.rooms, ad.district, ad.contact) != (
+                payload.kind, expected_amount, payload.budget, payload.rooms, payload.district.strip(), contact
             ):
                 raise HTTPException(409, "Для другого объявления начните новое размещение.")
             amount = placement.amount
@@ -195,12 +209,16 @@ async def publish_rental(repository, settings, bot, ad_id, placement):
         + (ad.notes + "\n\n" if ad.notes else "")
         + "⚠️ Никому не переводите задаток до заселения."
     )
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Написать автору", url=f"https://t.me/{ad.username}")],
+    if ad.contact.startswith("+"):
+        caption += f"\n📞 Контакты: {display_phone(ad.contact)}"
+    rows = [
         [InlineKeyboardButton(text="Разместить жильё",
-                              url=f"https://t.me/{settings.telegram_bot_username.lstrip('@')}?start=advertise")],
+                              url=ad_mini_app_url(settings.telegram_bot_username, "rental"))],
         [InlineKeyboardButton(text="🛟 Техподдержка", url=settings.support_bot_url)],
-    ])
+    ]
+    if ad.username:
+        rows.insert(0, [InlineKeyboardButton(text="Написать автору", url=f"https://t.me/{ad.username}")])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
     try:
         files = [BufferedInputFile(base64.b64decode(value), filename=f"photo-{i}.jpg")
                  for i, value in enumerate(placement.photos, start=1)]

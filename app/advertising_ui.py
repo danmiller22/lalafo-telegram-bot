@@ -2,8 +2,11 @@
 from app.payment_plans import WANTED_SEARCH_PRICE
 
 
-def html():
-    return _PAGE.replace("__SEARCH_PRICE__", str(WANTED_SEARCH_PRICE))
+def html(kind=None):
+    return (_PAGE.replace("__SEARCH_PRICE__", str(WANTED_SEARCH_PRICE))
+            .replace("__MODE__", kind or "")
+            .replace("__HEADING__", {"rental": "Сдаю квартиру", "search": "Ищу квартиру"}.get(kind, "Разместить объявление"))
+            .replace("__TABS_HIDDEN__", "hidden" if kind else ""))
 
 
 _PAGE = """<!doctype html>
@@ -37,8 +40,8 @@ a { color:#2455ce; }
 </head><body>
 <main>
 <div class="brand">Rentify</div>
-<h1>Разместить объявление</h1>
-<div class="tabs" aria-label="Тип объявления">
+<h1>__HEADING__</h1>
+<div class="tabs" aria-label="Тип объявления" __TABS_HIDDEN__>
 <button type="button" id="rental" aria-pressed="true">Сдаю квартиру</button>
 <button type="button" id="search" aria-pressed="false">Ищу квартиру</button>
 </div>
@@ -51,7 +54,8 @@ a { color:#2455ce; }
 <label id="tenants-row" hidden>Кто будет жить<input id="tenants" maxlength="100"></label>
 <label>Описание<textarea id="notes" maxlength="400"></textarea></label>
 <label id="photo-row">Фото квартиры · до 5<input id="photos" type="file" accept="image/*" multiple></label>
-<p>Для связи в объявлении будет ваш Telegram. После оплаты объявление выходит в @rentifykg.</p>
+<label>Контакты<input id="contact" type="tel" required minlength="9" maxlength="30" autocomplete="tel" placeholder="+996 700 123 456"></label>
+<p>После оплаты объявление с этим номером выйдет в @rentifykg.</p>
 <button id="submit" type="submit">Оплатить 100 сом</button>
 </form>
 <p id="feedback" role="status" aria-live="polite"></p>
@@ -64,7 +68,8 @@ const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
 const el = id => document.getElementById(id);
-const key = "rentify_ad_placement";
+const initialKind = "__MODE__" || "rental";
+const key = initialKind === "search" ? "rentify_ad_search_placement" : "rentify_ad_placement";
 function newDraft() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;
@@ -182,7 +187,7 @@ el("form").onsubmit = async event => {
       const files = [...el("photos").files];
       if (kind === "rental" && files.length > 5) throw new Error("Выберите не больше пяти фото.");
       saved = {kind,seller_type:el("seller").value,rooms:el("rooms").value,
-        district:el("district").value,budget:Number(el("budget").value),
+        district:el("district").value,budget:Number(el("budget").value), contact:el("contact").value,
         move_in:el("move-in").value,tenants:el("tenants").value,notes:el("notes").value,
         photos:kind === "rental" ? await Promise.all(files.map(resize)) : []};
     }
@@ -203,6 +208,6 @@ el("form").onsubmit = async event => {
   }
 };
 document.addEventListener("visibilitychange", () => { if (localStorage.getItem(key)) refresh(true); });
-setKind("rental");
+setKind(initialKind);
 if (localStorage.getItem(key)) { reopened = true; refresh(true); }
 </script></body></html>"""
