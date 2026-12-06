@@ -84,13 +84,22 @@ async def test_checkout_is_shared_across_apartments_for_same_buyer(repositories,
     apartments, payments, sessions = repositories
     first = await apartments.upsert_discovered(make_ad(lalafo_id=800001))
     second = await apartments.upsert_discovered(make_ad(lalafo_id=800002))
-    req1 = (await payments.submit(user_id=100, apartment_id=first.id, username=None, first_name=None, plan=WEEKLY_PLAN)).request
+    req1 = (await payments.submit(user_id=100, apartment_id=first.id, username=None, first_name=None, plan=WEEKLY_PLAN, prepare_only=True)).request
     req2 = (await payments.submit(user_id=100, apartment_id=second.id, username=None, first_name=None, plan=WEEKLY_PLAN)).request
     create = AsyncMock(return_value=('Same123', 'https://pay.xpay.kg/qr'))
     monkeypatch.setattr(XPayClient, 'create', create)
     a = await create_checkout(sessions, settings(), request_id=req1.id)
     b = await create_checkout(sessions, settings(), request_id=req2.id)
     assert a == b and create.await_count == 1
+    from app.xpay import claim_contact_status_check
+    from app import web
+
+    monkeypatch.setattr(web, '_bot_runtime', SimpleNamespace(workflow_data={'payments': payments}))
+    monkeypatch.setattr(web, 'get_settings', settings)
+    assert await claim_contact_status_check(sessions, 101, second.id) is None
+    token = await claim_contact_status_check(sessions, 100, second.id)
+    assert (await web.xpay_check(token)).status_code == 201
+    assert await claim_contact_status_check(sessions, 100, second.id) is None
 
 @pytest.mark.asyncio
 async def test_xpay_check_url_enforces_five_minute_expiry_and_prevents_repayment(repositories, monkeypatch):
@@ -164,7 +173,8 @@ async def test_untrusted_webhook_does_not_grant_without_provider_confirmation(re
     monkeypatch.setattr(web, '_bot_runtime', SimpleNamespace(workflow_data={'payments':payments}))
     monkeypatch.setattr(web, 'get_settings', lambda: settings())
     monkeypatch.setattr(XPayClient, 'status', AsyncMock(return_value={'qr_transaction_id':'Transaction123', 'pay_status':'WAITING'}))
-    result = await web.xpay_webhook('forged-callback-test')
+    from fastapi import BackgroundTasks
+    result = await web.xpay_webhook('forged-callback-test', BackgroundTasks())
     assert result == {'status':'waiting'}
     assert (await service.contact_status(81, apartment.id)).status != 'approved'
 
@@ -309,3 +319,31 @@ async def test_existing_399_weekly_checkout_settles_after_price_increase(reposit
         ledger = await session.scalar(select(PaymentHistory).where(PaymentHistory.telegram_user_id==919))
         assert ledger.amount == 399 and ledger.plan == WEEKLY_PLAN
         assert ledger.access_expires_at-ledger.paid_at == timedelta(days=7)
+
+
+@pytest.mark.asyncio
+async def test_miniapp_return_verifies_payment_and_opens_contact_without_webhook(repositories, service, monkeypatch):
+    from fastapi import BackgroundTasks
+    from app import web
+
+    apartments, payments, sessions = repositories
+    apartment = await apartments.upsert_discovered(make_ad())
+    request = (await payments.submit(user_id=42, apartment_id=apartment.id, username=None,
+                                     first_name=None, plan=WEEKLY_PLAN)).request
+    now = datetime.now(timezone.utc)
+    async with sessions.begin() as session:
+        session.add(XPayAttempt(token='return-to-miniapp', request_id=request.id, provider_id='Return123',
+                                expected_amount=499, checkout_plan=WEEKLY_PLAN, status='waiting',
+                                created_at=now, expires_at=now + timedelta(minutes=5)))
+    monkeypatch.setattr(XPayClient, 'status', AsyncMock(return_value={
+        'pay_status': 'COMPLETED', 'transaction_uuid': 'verified', 'amount': 49900, 'request_amount': 49900,
+    }))
+    runtime = SimpleNamespace(workflow_data={'payments': payments, 'service': service})
+    monkeypatch.setattr(web, '_miniapp_context', lambda _: (settings(), runtime, SimpleNamespace(id=42), apartment.id))
+    tasks = BackgroundTasks()
+    payload = web.MiniAppRequest(init_data='signed', start_param='card', track_open=False, check_payment=True)
+    result = await web.miniapp_session(payload, tasks)
+    assert result['status'] == 'approved'
+    assert result['apartment']['price'] == apartment.price
+    assert result['phone']
+    assert any(task.func == web._deliver_verified_finik_access for task in tasks.tasks)
