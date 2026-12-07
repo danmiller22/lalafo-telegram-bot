@@ -2169,7 +2169,15 @@ async def _reconcile_xpay(runtime, settings, token, background_tasks=None):
             background_tasks.add_task(_deliver_verified_finik_access, runtime, settings, request_id)
     elif outcome == "approved" and wanted_id is not None:
         from app.wanted.finik import publish_paid
-        await publish_paid(runtime.workflow_data["wanted_ads"], settings, runtime.bot, wanted_id)
+        from app.wanted.notifications import notify_ad_payments
+
+        wanted = runtime.workflow_data["wanted_ads"]
+        if background_tasks is None:
+            await notify_ad_payments(wanted, settings, runtime.bot, ad_id=wanted_id)
+            await publish_paid(wanted, settings, runtime.bot, wanted_id)
+        else:
+            background_tasks.add_task(notify_ad_payments, wanted, settings, runtime.bot, ad_id=wanted_id)
+            background_tasks.add_task(publish_paid, wanted, settings, runtime.bot, wanted_id)
     return outcome
 
 

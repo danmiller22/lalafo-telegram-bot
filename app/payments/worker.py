@@ -162,8 +162,11 @@ async def run_payment_review_worker(runtime) -> None:
             from sqlalchemy import select
             from app.models import WantedAd
             from app.wanted.finik import publish_paid
+            from app.wanted.notifications import notify_ad_payments
+
             wanted = runtime.workflow_data.get("wanted_ads")
             if wanted is not None and runtime.workflow_data["settings"].xpay_auto_enabled:
+                await notify_ad_payments(wanted, runtime.workflow_data["settings"], runtime.bot)
                 async with wanted.sessions() as session:
                     ids = list((await session.scalars(select(WantedAd.id).where(WantedAd.status == "paid").limit(20))).all())
                 for ad_id in ids:

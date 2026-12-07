@@ -363,6 +363,7 @@ async def reconcile(sessions, settings, token):
         payment = await session.scalar(select(WantedPayment).where(WantedPayment.provider_payment_id == provider_id).with_for_update())
         if not wanted or not payment: return 'missing', None, None
         payment.status, payment.paid_at, payment.payment_url = 'paid', datetime.now(UTC), None
+        payment.admin_notification_status = 'pending'
         outcome = 'already_paid'
         if wanted.status in {'awaiting_payment', 'pending', 'rejected'}:
             wanted.status, wanted.approved_at = 'paid', datetime.now(UTC)

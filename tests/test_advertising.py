@@ -13,6 +13,7 @@ from app import advertising
 from app.config import Settings
 from app.models import XPayAttempt
 from app.wanted.finik import publish_paid
+from app.wanted.notifications import notify_ad_payments
 from app.wanted.repository import WantedAdRepository
 from app.xpay import XPayClient, reconcile
 
@@ -34,7 +35,7 @@ async def test_advertising_payment_is_server_priced_and_publishes_once(
     repo = WantedAdRepository(sessions)
     settings = Settings(xpay_client_id="id", xpay_client_secret="secret", xpay_service_uuid="uuid",
                         telegram_webhook_url="https://example.test/telegram/webhook",
-                        showcase_card_interval_seconds=0)
+                        showcase_card_interval_seconds=0, admin_user_id=789)
     user = SimpleNamespace(id=123, username=None, first_name="Client")
     runtime = SimpleNamespace(workflow_data={"wanted_ads": repo})
     monkeypatch.setattr(advertising, "_context", lambda _: (settings, runtime, user))
@@ -67,10 +68,21 @@ async def test_advertising_payment_is_server_priced_and_publishes_once(
     assert (await reconcile(sessions, settings, attempt.token))[0] == "amount_mismatch"
     bot = SimpleNamespace(send_photo=AsyncMock(), send_media_group=AsyncMock(),
                           send_message=AsyncMock(return_value=SimpleNamespace(message_id=100)))
+    admin_bot = SimpleNamespace(send_message=AsyncMock())
+    await notify_ad_payments(repo, settings, admin_bot)
+    admin_bot.send_message.assert_not_awaited()
     await publish_paid(repo, settings, bot, attempt.wanted_ad_id)
     bot.send_message.assert_not_awaited()
     status.return_value["amount"] = fee * 100
     assert (await reconcile(sessions, settings, attempt.token))[0] == "approved"
+    await notify_ad_payments(repo, settings, admin_bot, ad_id=attempt.wanted_ad_id)
+    assert (await reconcile(sessions, settings, attempt.token))[0] == "already_paid"
+    await notify_ad_payments(repo, settings, admin_bot)
+    admin_bot.send_message.assert_awaited_once()
+    destination, receipt = admin_bot.send_message.await_args.args
+    assert destination == settings.admin_user_id
+    assert f"Сумма: {fee} сом" in receipt
+    assert ("Сдаю квартиру" if kind == "rental" else "Ищу квартиру") in receipt
     await publish_paid(repo, settings, bot, attempt.wanted_ad_id)
     await publish_paid(repo, settings, bot, attempt.wanted_ad_id)
     state = await advertising.placement_status(draft)
