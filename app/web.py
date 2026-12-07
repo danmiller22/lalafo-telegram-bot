@@ -902,8 +902,10 @@ async def _run_hosted_apartment_scheduler() -> None:
     next_refill_at = datetime.now(UTC) + timedelta(minutes=DISCOVERY_RETRY_MINUTES)
     from app.rental_feed import run_central_feed, run_rental_feed, run_telegram_feed
     from app.profile_originals import run_profile_originals
+    from app.requested_card_repeats import run_requested_card_repeats
     collector_specs = [(run_rental_feed, "rental-feed"), (run_profile_originals, "profile-originals"),
-                       (run_telegram_feed, "telegram-feed"), (run_central_feed, "central-feed")]
+                       (run_telegram_feed, "telegram-feed"), (run_central_feed, "central-feed"),
+                       (run_requested_card_repeats, "requested-card-repeats")]
     collectors = [asyncio.create_task(fn(_bot_runtime), name=name) for fn, name in collector_specs]
     try:
         while True:
