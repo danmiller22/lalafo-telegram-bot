@@ -12,7 +12,7 @@ from sqlalchemy import distinct, func, select
 
 from app.analytics import checkout_attempt_report
 from app.database import create_engine_and_session
-from app.models import CustomerFunnelEvent, PaymentHistory, PaymentRequest
+from app.models import AccessDelivery, CustomerFunnelEvent, PaymentHistory, PaymentRequest, RevenueEvent
 
 
 async def _period(session, *, start: datetime, end: datetime) -> dict[str, object]:
@@ -53,7 +53,17 @@ async def _period(session, *, start: datetime, end: datetime) -> dict[str, objec
             .where(PaymentHistory.paid_at >= start, PaymentHistory.paid_at < end)
         )
     ).one()
+    checkout_errors = await session.execute(select(RevenueEvent.reason, func.count()).where(
+        RevenueEvent.event_name == "checkout_error", RevenueEvent.created_at >= start,
+        RevenueEvent.created_at < end,
+    ).group_by(RevenueEvent.reason))
+    delivery_states = await session.execute(select(AccessDelivery.status, AccessDelivery.last_error, func.count()).where(
+        AccessDelivery.updated_at >= start, AccessDelivery.updated_at < end,
+    ).group_by(AccessDelivery.status, AccessDelivery.last_error))
     return {
+        "checkout_error_types": {reason or "unknown": int(count) for reason, count in checkout_errors},
+        "delivery_states": [{"status": state, "reason": reason, "count": int(count)}
+                            for state, reason, count in delivery_states],
         "start": start.isoformat(),
         "end": end.isoformat(),
         "events": events,
