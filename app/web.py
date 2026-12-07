@@ -1663,6 +1663,10 @@ from app.advertising import router as advertising_router
 
 app.include_router(advertising_router)
 
+from app.manual_card_photos import router as manual_card_photo_router
+
+app.include_router(manual_card_photo_router)
+
 
 @app.get("/miniapp", response_class=HTMLResponse, include_in_schema=False)
 async def telegram_mini_app() -> HTMLResponse:
