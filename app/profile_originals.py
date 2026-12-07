@@ -51,14 +51,16 @@ async def verified_photos(own,original,matcher):
         or await matcher.matches(own.photo_urls,original.photo_urls))
 
 
-async def reserve_original(sessions,apartment):
+async def reserve_original(sessions,apartment, *, repeat_after=timedelta(hours=2)):
     now=datetime.now(timezone.utc)
     async with sessions.begin() as session:
         if session.bind.dialect.name=='postgresql':
             await session.execute(text('SELECT pg_advisory_xact_lock(:lock_id)'),{'lock_id':INVENTORY_CLAIM_LOCK_ID})
+        live=await session.get(Apartment,apartment.id,with_for_update=True)
+        if live and live.published_at and as_utc(live.published_at)>now-repeat_after:return None
         marker=await session.get(RentalFeedState,'original_send:'+str(apartment.id),with_for_update=True)
         if marker and marker.value.get('state') in {'reserved','uncertain'}:return None
-        if marker and marker.value.get('last_sent_at') and datetime.fromisoformat(marker.value['last_sent_at'])>now-timedelta(hours=2):return None
+        if marker and marker.value.get('last_sent_at') and datetime.fromisoformat(marker.value['last_sent_at'])>now-repeat_after:return None
         legacy_uncertain=list((await session.scalars(select(Apartment).where(
             (Apartment.publication_status=='uncertain') | Apartment.id.in_(
                 select(ApartmentInventoryQueue.apartment_id).where(ApartmentInventoryQueue.status=='uncertain'))
@@ -90,11 +92,11 @@ async def reserve_original(sessions,apartment):
         return row.id
 
 
-async def send_original(runtime,ad):
+async def send_original(runtime,ad, *, repeat_after=timedelta(hours=2)):
     settings=runtime.workflow_data['settings'];repo=runtime.workflow_data['apartments'];sessions=repo.sessions
     if not _valid(ad,settings)[0]:return False
     apartment=await repo.upsert_discovered(ad)
-    queue_id=await reserve_original(sessions,apartment)
+    queue_id=await reserve_original(sessions,apartment,repeat_after=repeat_after)
     if queue_id is None:return False
     publisher=TelegramPublisher(runtime.bot,chat_id=settings.telegram_group_id,
         signer=TokenSigner(settings.require_callback_secret()),bot_username=settings.telegram_bot_username,

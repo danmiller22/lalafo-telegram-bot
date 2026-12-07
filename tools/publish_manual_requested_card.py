@@ -19,7 +19,8 @@ from sqlalchemy import select, func
 from app.config import get_settings
 from app.database import create_engine_and_session
 from app.lalafo.models import LalafoAd
-from app.models import DailyFeaturedPublication, LalafoAutoReplyMeta
+from app.models import DailyFeaturedPublication, LalafoAutoReplyMeta, RentalFeedState
+from app.requested_card_repeats import PREFIX
 from app.payments.repository import ApartmentRepository
 from app.security import TokenSigner
 from app.telegram.publisher import TelegramPublisher
@@ -88,6 +89,11 @@ async def publish_card(data, sessions, bot, settings):
             row = await session.get(LalafoAutoReplyMeta, marker)
             if row is not None:
                 row.value = f"published:{message_id}"
+            if data.get("repeat_every_hours") == 3:
+                await insert_once(session, RentalFeedState, {
+                    "key": PREFIX + str(apartment.id), "value": {"interval_hours": 3},
+                }, "key")
+                print(f"MANUAL_REPEAT_ENROLLED apartment_id={apartment.id} hours=3")
         print(f"MANUAL_PUBLISHED message_id={message_id} photos={len(ad.photo_urls)} price={ad.price}")
         return message_id
     day = datetime.now(ZoneInfo('Asia/Bishkek')).date()
