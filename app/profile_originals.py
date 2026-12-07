@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 from sqlalchemy import select,text,func
 from app.inventory import INVENTORY_CLAIM_LOCK_ID,InventoryRepository,as_utc
 from app.lalafo.public_feed import PublicFeed,parsed_public_ad
+from app.lalafo.models import PHONE_SOURCE_VERSION
+from app.managed_cards import managed_bindings
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState,LalafoAutoReplyMeta
 from app.payments.repository import ApartmentRepository
 from app.photo_match import PhotoMatcher
@@ -184,10 +186,30 @@ async def original_from_catalog(own,mapped,repo,source,matcher,own_ids,settings,
     return next(iter(found.values())) if len(found)==1 else None
 
 
+async def profile_contact(raw, own, bound, settings, matcher):
+    """Use a public contact or a previously verified, explicitly bound card."""
+    if not raw.get('hide_phone') and raw.get('mobile'):
+        public = parsed_public_ad(raw)
+        return public if _valid(public, settings)[0] else None
+    if bound is None or not bound.active or bound.availability_status == 'unavailable':
+        return None
+    stored = apartment_to_ad(bound)
+    if stored.phone_source_version != PHONE_SOURCE_VERSION or not _valid(stored, settings)[0]:
+        return None
+    if not await verified_photos(own, stored, matcher):
+        return None
+    refreshed = stored.model_copy(update={
+        'price': own.price, 'district': own.district, 'deposit': own.deposit,
+        'photo_urls': own.photo_urls, 'source_description': own.source_description,
+        'source_updated_at': own.source_updated_at,
+    })
+    return refreshed if _valid(refreshed, settings)[0] else None
+
+
 async def scan_profile(runtime, *, requested=False):
     settings=runtime.workflow_data['settings'];repo=runtime.workflow_data['apartments'];sessions=repo.sessions
-    if not await claim_cycle(sessions,'profile_originals',interval=timedelta(hours=0 if requested else 2),lease=timedelta(minutes=20),version=2):return
-    found=published=active=0
+    if not await claim_cycle(sessions,'profile_originals',interval=timedelta(hours=0 if requested else 2),lease=timedelta(minutes=20),version=3):return
+    found=published=active=direct=0
     matching_stats={"unavailable_originals":0}
     try:
         profile=int(settings.rental_originals_profile_id)
@@ -195,6 +217,11 @@ async def scan_profile(runtime, *, requested=False):
         async with sessions() as session:
             previous=await session.get(RentalFeedState,'profile_originals')
             page_start=int(previous.value.get('next_search_page',1))
+            bindings=await managed_bindings(session)
+        bound_ids={}
+        for apartment_id,binding in bindings.items():
+            if int(binding['profile_id'])==profile:
+                bound_ids.setdefault(int(binding['ad_id']),[]).append(apartment_id)
         search_cache={}
 
         async with asyncio.timeout(900), PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source, PhotoMatcher(
@@ -210,13 +237,29 @@ async def scan_profile(runtime, *, requested=False):
             active=len(own_items)
             own_ids={int(r['id']) for r in own_items}
             for raw in own_items:
-                # Own ads can hide the public phone. It is never used as the
-                # original contact, but rooms/photos/location must be parsed.
-                if not raw.get('params'):
-                    raw=await optional_detail(source,int(raw['id']))
-                    if raw is None:continue
+                raw=await optional_detail(source,int(raw['id']))
+                if raw is None:continue
                 if int(raw.get('user_id') or 0)!=profile:raise ValueError('ProfileOwnerMismatch')
-                own=parsed_public_ad(raw, include_contact=False)
+                try:
+                    own=parsed_public_ad(raw, include_contact=False)
+                except ValueError:
+                    continue
+                if not _valid(own,settings,allow_chat_contact=True)[0]:
+                    continue
+                ids=bound_ids.get(own.lalafo_id,[])
+                bound=await repo.get(ids[0]) if len(ids)==1 else None
+                try:
+                    matched_contact=await profile_contact(raw,own,bound,settings,matcher)
+                except ValueError:
+                    matched_contact=None
+                if matched_contact is not None:
+                    direct+=1
+                    published+=int(await send_original(runtime,matched_contact))
+                    continue
+                if not raw.get('hide_phone') and raw.get('mobile'):
+                    # An invalid or excluded public phone cannot be replaced
+                    # by a different source to make this listing publishable.
+                    continue
                 mapped=mappings.get(own.lalafo_id)
                 if mapped is None:
                     mapped=await repo.verified_source_by_photos(own.photo_urls,excluded_lalafo_ids=own_ids)
@@ -261,13 +304,13 @@ async def scan_profile(runtime, *, requested=False):
                 apartment=await repo.upsert_discovered(original)
                 await repo.save_managed_lalafo_source(managed_lalafo_ad_id=own.lalafo_id,managed_lalafo_ad_url=own.source_url,apartment=apartment)
                 published+=int(await send_original(runtime,original))
-        await finish_cycle(sessions,'profile_originals',{'profile_id':profile,'active_ads':active,'originals_found':found,'published':published,
+        await finish_cycle(sessions,'profile_originals',{'profile_id':profile,'active_ads':active,'originals_found':found,'profile_contacts_found':direct,'published':published,
             'search_pages':len(search_cache),'next_search_page':1 if page_start>=25 else page_start+12,
             'photo_matching':matcher.stats,**matching_stats})
-        return {"active": active, "matched": found, "published": published}
+        return {"active": active, "matched": found, "profile_contacts": direct, "published": published}
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,'profile_originals',{'active_ads':active,'originals_found':found,'published':published},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,'profile_originals',{'active_ads':active,'originals_found':found,'profile_contacts_found':direct,'published':published},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Profile original scan failed: %s',type(exc).__name__)
         if requested:
             raise RuntimeError(f'Profile scan failed: {type(exc).__name__}') from None
