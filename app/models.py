@@ -427,6 +427,7 @@ class WantedPayment(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="created")
     payment_url: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    admin_notification_status: Mapped[str | None] = mapped_column(String(16))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
