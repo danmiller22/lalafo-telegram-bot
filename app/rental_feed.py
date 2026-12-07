@@ -87,12 +87,12 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 5):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
         page_start = int(previous.value.get('next_page', 1))
-    stored=pages=details=page_errors=0
+    stored=pages=details=page_errors=detail_errors=0
     queued = before
     try:
         async with sessions.begin() as session:
@@ -113,7 +113,7 @@ async def refill(runtime, *, central_only=False):
             semaphore=asyncio.Semaphore(3)
             async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
                 async def read(raw):
-                    nonlocal details
+                    nonlocal details, detail_errors
                     if raw.get('status_id')!=2 or raw.get('hide_phone'):return None
                     try:
                         ad=parsed_public_ad(raw)
@@ -130,8 +130,14 @@ async def refill(runtime, *, central_only=False):
                         async with semaphore:
                             try:full=await source.detail(int(raw['id']))
                             except ValueError:return None
+                            except httpx.TransportError:
+                                detail_errors += 1
+                                return None
                             except httpx.HTTPStatusError as exc:
                                 if exc.response.status_code in (404,410):return None
+                                if exc.response.status_code >= 500:
+                                    detail_errors += 1
+                                    return None
                                 raise
                             details+=1
                         try:ad=parsed_public_ad(full)
@@ -187,13 +193,13 @@ async def refill(runtime, *, central_only=False):
             async with asyncio.timeout(1800):
                 dispatch_result = await run(sessions=sessions, lane="central", batch_limit=100, stats=dispatch_stats)
         await finish_cycle(sessions, key, {
-            'stored': stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors,
+            'stored': stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
             'dispatch_exit_code': dispatch_result, **dispatch_stats,
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
         }, error="CentralDispatchFailed" if dispatch_result else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 
