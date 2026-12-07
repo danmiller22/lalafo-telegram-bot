@@ -41,8 +41,12 @@ def refill_search_plan(queued, page_start):
         depth = 3 + (page_start - 1) % 4
         yield from ((route, depth) for route in CENTRAL_FRESH_ROUTES)
     if queued < 40:
-        yield from ((route, 1 if index < 5 else page_start)
-                    for index, route in enumerate(INVENTORY_SEARCH_URLS))
+        fresh_routes = INVENTORY_SEARCH_URLS[:10]
+        yield from ((route, 1) for route in fresh_routes)
+        if queued < 20:
+            depth = 2 + (page_start - 1) % 6
+            yield from ((route, depth) for route in fresh_routes)
+        yield from ((route, page_start) for route in INVENTORY_SEARCH_URLS[10:])
 
 
 
@@ -83,12 +87,12 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 3):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
         page_start = int(previous.value.get('next_page', 1))
-    stored=pages=details=0
+    stored=pages=details=page_errors=0
     queued = before
     try:
         async with sessions.begin() as session:
@@ -105,7 +109,7 @@ async def refill(runtime, *, central_only=False):
                                 if route not in CENTRAL_FRESH_ROUTES)
         if search_plan:
             seen=set(known)
-            accepted=[]
+            accepted=ListingIndex([])
             semaphore=asyncio.Semaphore(3)
             async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
                 async def read(raw):
@@ -135,8 +139,16 @@ async def refill(runtime, *, central_only=False):
                         return ad if ad.photo_urls and _valid(ad,settings)[0] and ad.seller_type in {'owner','realtor'} else None
                 async with asyncio.timeout(360):
                     # Alternate page depths durably; repeated IDs are cached in DB.
+                    last_page_error = None
                     for route, page in search_plan:
-                        raw_page = await source.search(route, page)
+                        try:
+                            raw_page = await source.search(route, page)
+                        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
+                                raise
+                            last_page_error = exc
+                            page_errors += 1
+                            continue
                         if not isinstance(raw_page.get('items'),list):raise ValueError('InvalidSearchFeed')
                         pages+=1
                         raw_items=[]
@@ -149,8 +161,8 @@ async def refill(runtime, *, central_only=False):
                             raw_items.append(raw)
                         stored_before_page = stored
                         for ad in await asyncio.gather(*(read(raw) for raw in raw_items)):
-                            if ad is None or ListingIndex(accepted).contains(ad):continue
-                            accepted.append(ad)
+                            if ad is None or accepted.contains(ad):continue
+                            accepted.add(ad)
                             apartment = await apartments.upsert_discovered(ad)
                             await apartments.set_availability(apartment.id, status="active",
                                 checked_at=datetime.now(timezone.utc), reason="public_feed_status_2")
@@ -158,6 +170,8 @@ async def refill(runtime, *, central_only=False):
                         if stored > stored_before_page:
                             await InventoryRepository(sessions).schedule_period()
                         if stored>=60:break
+                    if pages == 0 and last_page_error is not None:
+                        raise last_page_error
         inventory=InventoryRepository(sessions)
         await inventory.schedule_period()
         now=datetime.now(timezone.utc)
@@ -173,13 +187,13 @@ async def refill(runtime, *, central_only=False):
             async with asyncio.timeout(1800):
                 dispatch_result = await run(sessions=sessions, lane="central", batch_limit=100, stats=dispatch_stats)
         await finish_cycle(sessions, key, {
-            'stored': stored, 'search_pages': pages, 'detail_requests': details,
+            'stored': stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors,
             'dispatch_exit_code': dispatch_result, **dispatch_stats,
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
         }, error="CentralDispatchFailed" if dispatch_result else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 

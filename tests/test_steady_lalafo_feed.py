@@ -316,6 +316,10 @@ def test_full_reserve_still_searches_fresh_central_offers():
     assert all((route, 2) in low_plan for route in CENTRAL_FRESH_ROUTES)
     assert all((route, 6) in low_plan for route in CENTRAL_FRESH_ROUTES)
     assert any(page == 12 for _, page in low_plan)
+    from app.config import INVENTORY_SEARCH_URLS
+    for route in INVENTORY_SEARCH_URLS[:10]:
+        assert (route, 1) in low_plan
+        assert (route, 7) in low_plan
 
 
 @pytest.mark.asyncio
