@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import logging
 from sqlalchemy import select, func, text
-from app.models import ApartmentInventoryQueue, AccessDelivery, RentalFeedState
+from app.models import ApartmentInventoryQueue, AccessDelivery, RentalFeedState, RevenueEvent
 from app.inventory import publication_day_start, publication_window_open, MAX_PUBLICATIONS_PER_DAY, as_utc
 from app.promotions import publication_window
 from app.analytics import insert_once
@@ -33,7 +33,12 @@ async def check(runtime, *, now=None):
         if active and now-last_clock>timedelta(minutes=35):issues.append('publication_stalled')
         deliveries = int(await session.scalar(select(func.count()).select_from(AccessDelivery).where(
             AccessDelivery.status.in_(['pending','sending','uncertain']),
-            AccessDelivery.updated_at<now-timedelta(minutes=5))) or 0)
+            AccessDelivery.updated_at<now-timedelta(minutes=5),
+            ~select(RevenueEvent.id).where(
+                RevenueEvent.request_id == AccessDelivery.request_id,
+                RevenueEvent.event_name == "paid_contact_opened",
+            ).exists(),
+        )) or 0)
         if deliveries:issues.append('paid_contact_delivery_unconfirmed')
         feed = await session.get(RentalFeedState,'primary_feed')
         if feed and feed.value.get('state')=='error':issues.append('source_collector_error')

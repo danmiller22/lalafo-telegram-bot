@@ -28,6 +28,14 @@ class XPayError(RuntimeError):
     pass
 
 
+class CheckoutPreparing(XPayError):
+    pass
+
+
+class CheckoutTariffActive(XPayError):
+    pass
+
+
 # A fresh httpx client plus a fresh /login for every checkout cost two TLS
 # handshakes and a login round trip (measured 0.5-1.2 s TLS and ~0.9 s per
 # request to api.xpay.kg from outside Kyrgyzstan) before the QR was even asked
@@ -140,6 +148,20 @@ class XPayClient:
 
 
 async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=None, expected_plan=None):
+    # A simultaneous prefetch can already own the QR reservation. Give it a
+    # short window to finish instead of failing the buyer's payment click.
+    deadline = time.monotonic() + 4
+    while True:
+        try:
+            return await _create_checkout(sessions, settings, request_id=request_id,
+                                          wanted_ad_id=wanted_ad_id, expected_plan=expected_plan)
+        except CheckoutPreparing:
+            if time.monotonic() >= deadline:
+                raise
+            await asyncio.sleep(0.3)
+
+
+async def _create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=None, expected_plan=None):
     if not settings.xpay_auto_enabled or (request_id is None) == (wanted_ad_id is None):
         raise XPayError('XPAY is not configured')
     now = datetime.now(UTC)
@@ -166,7 +188,7 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
                 XPayAttempt.status.in_(["creating", "waiting"]),
             ).limit(1))
             if other_active is not None:
-                raise XPayError('Previous checkout for a different tariff is still active')
+                raise CheckoutTariffActive('Previous checkout for a different tariff is still active')
             other_ids = select(PaymentRequest.id).where(
                 PaymentRequest.telegram_user_id == payer_id,
                 PaymentRequest.plan == request.plan,
@@ -206,7 +228,7 @@ async def create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=N
                             PaymentRequest.id == active.request_id, PaymentRequest.status == 'prepared',
                         ).values(status='awaiting_receipt'))
                 return active.payment_url, utc(active.expires_at)
-            raise XPayError('Checkout is being prepared')
+            raise CheckoutPreparing('Checkout is being prepared')
         previous = await session.scalar(select(XPayAttempt).where(predicate,
             XPayAttempt.provider_id.is_not(None), XPayAttempt.status == 'waiting'
         ).order_by(XPayAttempt.id.desc()).limit(1))
@@ -376,7 +398,7 @@ async def discard_unopened_checkout(sessions, *, user_id: int, plan: str) -> boo
             XPayAttempt.request_id.in_(account_requests),
             XPayAttempt.checkout_plan == plan,
             XPayAttempt.expires_at > now,
-            XPayAttempt.status == 'waiting',
+            XPayAttempt.status.in_(('creating', 'waiting')),
         ).with_for_update())).all())
         for attempt in attempts:
             attempt.status, attempt.payment_url = 'closed', None
