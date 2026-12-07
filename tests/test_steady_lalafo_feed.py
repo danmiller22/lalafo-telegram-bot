@@ -316,3 +316,39 @@ def test_full_reserve_still_searches_fresh_central_offers():
     assert all((route, 2) in low_plan for route in CENTRAL_FRESH_ROUTES)
     assert all((route, 6) in low_plan for route in CENTRAL_FRESH_ROUTES)
     assert any(page == 12 for _, page in low_plan)
+
+
+@pytest.mark.asyncio
+async def test_current_profile_public_contact_uses_standard_card_and_keeps_bans(repositories, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.profile_originals import scan_profile
+
+    apartments, _, _ = repositories
+    allowed = make_ad(lalafo_id=800001, price=32000)
+    banned = make_ad(lalafo_id=800002, price=32000, phone='+996703108500')
+
+    class Feed:
+        def __init__(self, **kwargs): pass
+
+        async def __aenter__(self): return self
+
+        async def __aexit__(self, *args): pass
+
+        async def get(self, *args):
+            return {'items': [{'id': ad.lalafo_id, 'user_id': 18041923, 'status_id': 2,
+                               'category_id': 2044} for ad in (allowed, banned)]}
+
+        async def detail(self, source_id):
+            return {'id': source_id, 'user_id': 18041923, 'mobile': 'public'}
+
+    def parse(raw, *, include_contact=True):
+        ad = allowed if raw['id'] == allowed.lalafo_id else banned
+        return ad if include_contact else ad.model_copy(update={'phone': ''})
+
+    monkeypatch.setattr('app.profile_originals.PublicFeed', Feed)
+    monkeypatch.setattr('app.profile_originals.parsed_public_ad', parse)
+    publish = AsyncMock(return_value=True)
+    monkeypatch.setattr('app.profile_originals.send_original', publish)
+    runtime = SimpleNamespace(workflow_data={'settings': Settings(), 'apartments': apartments})
+    assert await scan_profile(runtime) == {'active': 2, 'matched': 0, 'profile_contacts': 1, 'published': 1}
+    publish.assert_awaited_once_with(runtime, allowed)
