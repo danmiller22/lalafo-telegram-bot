@@ -94,3 +94,34 @@ async def test_discard_only_closes_unopened_prefetched_checkout(repositories, mo
                                      plan=WEEKLY_PLAN)).request
     await create_checkout(sessions, settings, request_id=request.id, expected_plan=WEEKLY_PLAN)
     assert await discard_unopened_checkout(sessions, user_id=8, plan=WEEKLY_PLAN) is False
+
+
+@pytest.mark.asyncio
+async def test_checkout_click_waits_for_existing_prefetch(repositories, monkeypatch):
+    import asyncio
+
+    apartments, payments, sessions = repositories
+    apartment = await apartments.upsert_discovered(make_ad())
+    request = (await payments.submit(user_id=7, apartment_id=apartment.id, username=None,
+                                     first_name=None, plan=WEEKLY_PLAN)).request
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def issue(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return "Concurrent123", "https://pay.xpay.kg/1"
+
+    create = AsyncMock(side_effect=issue)
+    monkeypatch.setattr(XPayClient, "create", create)
+    first = asyncio.create_task(create_checkout(sessions, _settings(), request_id=request.id))
+    await entered.wait()
+    second = asyncio.create_task(create_checkout(sessions, _settings(), request_id=request.id))
+    try:
+        await asyncio.sleep(0.1)
+        assert not second.done()
+    finally:
+        release.set()
+        results = await asyncio.gather(first, second)
+    assert results[0] == results[1]
+    create.assert_awaited_once()

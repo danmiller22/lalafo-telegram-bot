@@ -551,10 +551,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       try {{
         if (had) {{
           if (checkoutPreparation[previous]) await checkoutPreparation[previous];
-          if (paymentUrls[previous]) {{
-            const result = await api("/miniapp/api/discard", {{plan: previous}});
-            if (result.discarded) paymentUrls[previous] = "";
-          }}
+          const result = await api("/miniapp/api/discard", {{plan: previous}});
+          if (result.discarded) paymentUrls[previous] = "";
         }}
       }} catch (_) {{}}
       await prepareCheckout(plan, true);

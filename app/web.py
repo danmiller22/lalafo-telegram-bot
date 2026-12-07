@@ -1964,14 +1964,21 @@ async def _start_miniapp_checkout(payload, background_tasks, context):
                 plan=plan,
             )
         except Exception as exc:
+            from app.xpay import CheckoutPreparing, CheckoutTariffActive
+
             logger.warning("Could not create XPAY checkout: %s", type(exc).__name__)
+            detail = "Не удалось открыть оплату. Попробуйте ещё раз."
+            if isinstance(exc, CheckoutPreparing):
+                detail = "XPAY ещё готовит ссылку. Нажмите «Оплатить» ещё раз через несколько секунд."
+            elif isinstance(exc, CheckoutTariffActive):
+                detail = "У вас открыта оплата другого тарифа. Вернитесь к нему или дождитесь окончания срока ссылки."
             from app.analytics import record_event
             matching = runtime.workflow_data.get("matching")
             await record_event(getattr(matching, "sessions", None), user.id, "checkout_error",
                                apartment_id=apartment_id, plan=plan, reason=type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Не удалось открыть оплату. Попробуйте ещё раз через минуту.",
+                detail=detail,
             ) from exc
     response = _miniapp_result_payload(result)
     if payment_request is not None:
@@ -2114,8 +2121,12 @@ async def _deliver_verified_finik_access(
     except Exception as exc:
         if sessions is not None and not delivered:
             from app.access_delivery import finish
-            await finish(sessions, request_id, "blocked" if isinstance(exc, TelegramForbiddenError) else "uncertain",
-                         type(exc).__name__)
+            chat_unavailable = isinstance(exc, TelegramBadRequest) and any(
+                reason in str(exc).casefold() for reason in ("chat not found", "user is deactivated")
+            )
+            await finish(sessions, request_id,
+                         "blocked" if chat_unavailable or isinstance(exc, TelegramForbiddenError) else "uncertain",
+                         "PrivateChatUnavailable" if chat_unavailable else type(exc).__name__)
         # The database grant is authoritative. Telegram delivery can fail when
         # the customer has blocked the bot; the Mini App will still show access.
         logger.exception(
@@ -2138,7 +2149,8 @@ async def xpay_check(token: str) -> Response:
             raise HTTPException(status_code=403)
         if attempt.request_id:
             payment = await session.get(PaymentRequest, attempt.request_id)
-            if payment is None or payment.status == "approved":
+            if (payment is None or payment.status == "approved"
+                    or (attempt.checkout_plan is not None and payment.plan != attempt.checkout_plan)):
                 raise HTTPException(status_code=403)
         else:
             wanted = await session.get(WantedAd, attempt.wanted_ad_id)
