@@ -265,7 +265,6 @@ def search_home_keyboard(profile=None) -> InlineKeyboardMarkup:
         )
     rows.extend(
         [
-            [InlineKeyboardButton(text="❤️ Избранное", callback_data="menu:favorites")],
             [
                 InlineKeyboardButton(text="ℹ️ Как это работает", callback_data="menu:about"),
                 InlineKeyboardButton(text="🛟 Помощь", callback_data="menu:support"),

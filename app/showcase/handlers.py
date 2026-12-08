@@ -130,7 +130,7 @@ async def about_service(callback: CallbackQuery) -> None:
     if callback.message:
         await callback.message.answer(
             ABOUT_TEXT + "\n\n"
-            "Просмотр квартир и сохранение в избранное бесплатны. Доступ ко всем "
+            "Просмотр квартир бесплатный. Доступ ко всем "
             f"контактам на 7 дней — {WEEK_PRICE} сом, навсегда — {LIFETIME_PRICE} сом. Ранее оплаченный бессрочный доступ сохраняется. Автоматического "
             "продления нет."
         )

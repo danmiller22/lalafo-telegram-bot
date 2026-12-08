@@ -13,7 +13,6 @@ def main_menu_keyboard(
 ) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="🏠 Смотреть квартиры", url="https://t.me/rentifykg")],
-        [InlineKeyboardButton(text="❤️ Избранное", callback_data="menu:favorites")],
         [InlineKeyboardButton(text="💳 Доступ и тарифы", callback_data="menu:about")],
         [InlineKeyboardButton(text="🔎 Разместить «Ищу квартиру»", url=ad_mini_app_url(bot_username, "search"))],
         [InlineKeyboardButton(text="🏠 Разместить жильё", url=ad_mini_app_url(bot_username, "rental"))],
@@ -22,7 +21,6 @@ def main_menu_keyboard(
         [InlineKeyboardButton(text="🔒 Политика конфиденциальности", callback_data="menu:privacy")],
     ]
     if include_admin:
-        rows.insert(0, [InlineKeyboardButton(text="📊 Продажи и источники", callback_data="admin:stats")])
         rows.insert(
             0,
             [InlineKeyboardButton(text="➕ Добавить карточку", callback_data="manual:add")],

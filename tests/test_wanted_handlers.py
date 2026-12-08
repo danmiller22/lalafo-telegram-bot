@@ -65,10 +65,10 @@ async def test_plain_start_shows_wanted_ad_button():
     markup = message.answer.await_args.kwargs["reply_markup"]
     assert markup.inline_keyboard[0][0].url == "https://t.me/rentifykg"
     assert [row[0].callback_data for row in markup.inline_keyboard if row[0].callback_data] == [
-        "menu:favorites", "menu:about", "menu:mywanted", "menu:support", "menu:privacy"
+        "menu:about", "menu:mywanted", "menu:support", "menu:privacy"
     ]
-    assert markup.inline_keyboard[3][0].url.endswith("/access?startapp=rentify_ad_search")
-    assert markup.inline_keyboard[4][0].url.endswith("/access?startapp=rentify_ad_rental")
+    assert markup.inline_keyboard[2][0].url.endswith("/access?startapp=rentify_ad_search")
+    assert markup.inline_keyboard[3][0].url.endswith("/access?startapp=rentify_ad_rental")
     assert all(not (button.callback_data or "").startswith("matching:")
                for row in markup.inline_keyboard for button in row)
 
