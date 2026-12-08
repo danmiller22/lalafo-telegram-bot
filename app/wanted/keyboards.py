@@ -16,7 +16,6 @@ def main_menu_keyboard(
         [InlineKeyboardButton(text="💳 Доступ и тарифы", callback_data="menu:about")],
         [InlineKeyboardButton(text="🔎 Разместить «Ищу квартиру»", url=ad_mini_app_url(bot_username, "search"))],
         [InlineKeyboardButton(text="🏠 Разместить жильё", url=ad_mini_app_url(bot_username, "rental"))],
-        [InlineKeyboardButton(text="📋 Мои заявки", callback_data="menu:mywanted")],
         [InlineKeyboardButton(text="🛟 Техподдержка", callback_data="menu:support")],
         [InlineKeyboardButton(text="🔒 Политика конфиденциальности", callback_data="menu:privacy")],
     ]
