@@ -68,6 +68,7 @@ def test_callback_data_is_short_and_contains_no_phone():
     assert len(group.inline_keyboard) == 3
     assert group.inline_keyboard[1][0].url == "https://t.me/arenda312bot/access?startapp=rentify_ad_rental"
     assert group.inline_keyboard[2][0].text == "О нас"
+    assert group.inline_keyboard[2][0].url == "https://t.me/arenda312bot?start=about"
     assert all("start=search" not in (b.url or "") for row in group.inline_keyboard for b in row)
     assert all(
         button.text != "🔄 Проверить актуальность"
@@ -93,7 +94,7 @@ def test_callback_data_is_short_and_contains_no_phone():
             for button in row
         )
         assert any(
-            button.url == support_url
+            button.url == ("https://t.me/arenda312bot?start=about" if keyboard is group else support_url)
             for row in keyboard.inline_keyboard
             for button in row
         )

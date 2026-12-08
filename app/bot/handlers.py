@@ -9,6 +9,7 @@ from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from app.about import ABOUT_TEXT
 from app.bot.callbacks import (
     CONTACT_PREFIX,
     PAID_PREFIX,
@@ -123,6 +124,9 @@ async def start_handler(
         return
     if payload == "support":
         await begin_support(message, state)
+        return
+    if payload == "about":
+        await message.answer(ABOUT_TEXT)
         return
     if payload == "privacy":
         await state.clear()

@@ -4,6 +4,7 @@ from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery
 
+from app.about import ABOUT_TEXT
 from app.config import Settings
 from app.favorites import FavoriteRepository
 from app.matching.access import open_paid_matching
@@ -128,7 +129,7 @@ async def about_service(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
         await callback.message.answer(
-            "Rentify помогает находить квартиры и получать контакты по объявлениям.\n\n"
+            ABOUT_TEXT + "\n\n"
             "Просмотр квартир и сохранение в избранное бесплатны. Доступ ко всем "
             f"контактам на 7 дней — {WEEK_PRICE} сом, навсегда — {LIFETIME_PRICE} сом. Ранее оплаченный бессрочный доступ сохраняется. Автоматического "
             "продления нет."
