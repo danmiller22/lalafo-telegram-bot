@@ -61,7 +61,7 @@ async def test_public_album_uses_fast_direct_telegram_urls() -> None:
     assert [button.text for row in keyboard.inline_keyboard for button in row] == [
         "Позвонить",
         "Разместить жильё",
-        "🛟 Техподдержка",
+        "О нас",
     ]
     assert "Актуально" not in card_call.kwargs["text"]
     media = bot.send_media_group.await_args.kwargs["media"]
