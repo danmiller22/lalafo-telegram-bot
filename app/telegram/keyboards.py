@@ -182,13 +182,6 @@ def showcase_apartment_keyboard(
                 url=mini_app_url,
             )],
             [InlineKeyboardButton(
-                text="✅ Сохранено" if saved else "❤️ Сохранить",
-                callback_data=(
-                    "favorite:noop" if saved else
-                    f"listing:save:{signer.sign_id('listing-save', apartment_id)}"
-                ),
-            )],
-            [InlineKeyboardButton(
                 text="Главное меню", callback_data="matching:home",
             )],
         ]
@@ -218,7 +211,6 @@ def customer_menu_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(
             text="🔎 Найти выгодные и дешевые квартиры", callback_data="menu:cheap"
         )],
-        [InlineKeyboardButton(text="❤️ Избранные", callback_data="menu:favorites")],
         [InlineKeyboardButton(text="🛟 Техподдержка", callback_data="menu:support")],
         [InlineKeyboardButton(text="ℹ️ О сервисе и услугах", callback_data="menu:about")],
         [InlineKeyboardButton(

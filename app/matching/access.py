@@ -5,7 +5,6 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 async def show_matching_paywall(message, *, matching, signer, settings):
     rows = [
         [InlineKeyboardButton(text='Смотреть квартиры в группе', url='https://t.me/rentifykg')],
-        [InlineKeyboardButton(text='❤️ Избранное', callback_data='menu:favorites')],
         [InlineKeyboardButton(text='🛟 Помощь', callback_data='menu:support')],
     ]
     await message.answer(
