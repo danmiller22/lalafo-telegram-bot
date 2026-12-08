@@ -9,7 +9,7 @@ from app.telegram.ad_links import MINI_APP_SHORT_NAME, ad_mini_app_url
 from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
 
 
-APARTMENT_KEYBOARD_VERSION = 24
+APARTMENT_KEYBOARD_VERSION = 25
 
 
 def masked_contact_label(phone: str | None) -> str:
@@ -58,7 +58,7 @@ def apartment_keyboard(
             ]
         )
     rows.append([InlineKeyboardButton(text="Разместить жильё", url=ad_mini_app_url(bot_username, "rental"))])
-    rows.append([InlineKeyboardButton(text="О нас", url=support_url)])
+    rows.append([InlineKeyboardButton(text="О нас", url=f"{bot_url}?start=about")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
