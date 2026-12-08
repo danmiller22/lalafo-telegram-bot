@@ -51,7 +51,7 @@ async def test_repair_restores_both_historical_and_latest_card_buttons(repositor
         expected = 'Позвонить'
         assert rows[0][0].text == expected and '/access?startapp=' in rows[0][0].url
         assert rows[1][0].text == 'Разместить жильё'
-        assert rows[2][0].text == '🛟 Техподдержка'
+        assert rows[2][0].text == 'О нас'
         assert all(button.text != '🔄 Проверить актуальность'
                    for row in rows for button in row)
         assert 'Актуально' not in call.kwargs['text']
