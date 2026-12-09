@@ -179,7 +179,7 @@ jobs:
           LALAFO_PASSWORD: ${{ secrets.LALAFO_PASSWORD }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
-        run: python -m tools.stop_lalafo_campaigns --verify-only
+        run: python -m tools.verify_lalafo_account_readonly
       - name: Verify renewed campaign access without account changes
         if: inputs.verify_renewed_campaign_access
         env:
