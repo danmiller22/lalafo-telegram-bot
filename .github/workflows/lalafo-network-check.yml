@@ -146,11 +146,14 @@ jobs:
           CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
           VERIFIED_CAMPAIGN_PLAN: ${{ inputs.verified_campaign_plan }}
         run: python -m tools.stop_lalafo_campaigns --plan "$VERIFIED_CAMPAIGN_PLAN" --verify-only
-      - name: Read shared runtime counters without sending messages or changing data
+      - name: Publish the three-hour cards explicitly authorized for December 9
         if: inputs.runtime_diagnostics
         env:
+          TELEGRAM_GROUP_ID: "-1004389602150"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m tools.runtime_diagnostics
+        run: python -m tools.publish_dec09_requested_cards
       - name: Register requested Telegram cards using actual publication receipts
         if: inputs.register_requested_promotions
         env:
