@@ -36,9 +36,19 @@ async def main():
                       key=lambda pair: (pair[1].price > 35000, pair[1].seller_type != "owner", pair[1].price))
         pool = [(row, ad) for row, ad in pool if valid(ad, settings)]
         print("POOL=" + str(len(pool)), flush=True)
+        cached_index = ListingIndex([])
+        for row, ad in pool:
+            if cached_index.contains(ad):
+                continue
+            cached_index.add(ad)
+            print("RECENT=" + json.dumps(dict(url=ad.source_url, price=ad.price,
+                district=public_location(ad), rooms=ad.rooms, seller=ad.seller_type,
+                photos=len(ad.photo_urls), deposit=ad.deposit,
+                checked=(row.availability_checked_at or row.last_seen_at).isoformat()), ensure_ascii=False), flush=True)
+
         verified = ListingIndex([])
         count = 0
-        async with asyncio.timeout(180), PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
+        async with asyncio.timeout(180), PublicFeed() as source:
             for row, cached in pool[:40]:
                 if verified.contains(cached):
                     continue
