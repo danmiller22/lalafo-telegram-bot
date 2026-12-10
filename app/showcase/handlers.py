@@ -11,7 +11,6 @@ from app.matching.access import open_paid_matching
 from app.matching.repository import MatchingRepository
 from app.payments.repository import ApartmentRepository
 from app.payments.service import PaymentService
-from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
 from app.security import TokenSigner
 from app.showcase.service import ShowcaseService
 from app.telegram.formatting import format_showcase_apartment
@@ -128,12 +127,7 @@ async def cheap_search(callback: CallbackQuery, state: FSMContext, matching: Mat
 async def about_service(callback: CallbackQuery) -> None:
     await callback.answer()
     if callback.message:
-        await callback.message.answer(
-            ABOUT_TEXT + "\n\n"
-            "Просмотр квартир бесплатный. Доступ ко всем "
-            f"контактам на 7 дней — {WEEK_PRICE} сом, навсегда — {LIFETIME_PRICE} сом. Ранее оплаченный бессрочный доступ сохраняется. Автоматического "
-            "продления нет."
-        )
+        await callback.message.answer(ABOUT_TEXT)
 
 
 @router.callback_query(F.data == "menu:privacy")
