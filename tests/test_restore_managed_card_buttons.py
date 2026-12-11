@@ -48,7 +48,7 @@ async def test_repair_restores_both_historical_and_latest_card_buttons(repositor
     for call in calls:
         assert call.kwargs['link_preview_options'].is_disabled
         rows = call.kwargs['reply_markup'].inline_keyboard
-        expected = 'Позвонить'
+        expected = 'Номер'
         assert rows[0][0].text == expected and '/access?startapp=' in rows[0][0].url
         assert rows[1][0].text == 'Разместить жильё'
         assert rows[2][0].text == 'О нас'
