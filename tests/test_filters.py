@@ -813,6 +813,7 @@ def test_kyrgyz_wanted_ad_still_rejected():
 
 def test_searches_cover_owner_mixed_and_agency_inventory():
     from app.config import (
+        INVENTORY_MIXED_DISTRICTS,
         INVENTORY_OWNER_DISTRICTS,
         INVENTORY_SEARCH_URLS,
         LALAFO_DISTRICT_FILTERS,
@@ -827,7 +828,7 @@ def test_searches_cover_owner_mixed_and_agency_inventory():
     assert set(INVENTORY_OWNER_DISTRICTS) == {
         slug for slug, _ in LALAFO_DISTRICT_FILTERS
     }
-    assert len(INVENTORY_SEARCH_URLS) == 19 + len(INVENTORY_OWNER_DISTRICTS)
+    assert len(INVENTORY_SEARCH_URLS) == 19 + len(INVENTORY_OWNER_DISTRICTS) + len(INVENTORY_MIXED_DISTRICTS)
     assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/agent/real-estate-agency?' in url for url in INVENTORY_SEARCH_URLS) == 5
 

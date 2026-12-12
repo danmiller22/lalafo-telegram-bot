@@ -333,7 +333,7 @@ async def test_slow_browser_falls_back_to_matching_api_without_repeating_browser
 def test_district_inventory_sources_apply_distinct_geographic_filters():
     from app.config import INVENTORY_PRIORITY_DISTRICTS
     for district in INVENTORY_PRIORITY_DISTRICTS:
-        sources = [url for url in INVENTORY_SEARCH_URLS if f'/{district}/' in url]
+        sources = [url for url in INVENTORY_SEARCH_URLS if f'/{district}/owner?' in url]
         assert len(sources) == 1
         for url in sources:
             params = dict(LalafoClient._search_params(url, 1))

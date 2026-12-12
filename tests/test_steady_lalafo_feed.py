@@ -309,7 +309,10 @@ def test_full_reserve_still_searches_fresh_central_offers():
     from app.rental_feed import CENTRAL_FRESH_ROUTES, refill_search_plan
 
     full_plan = list(refill_search_plan(40, 12))
-    assert full_plan == [(route, 1) for route in CENTRAL_FRESH_ROUTES]
+    assert full_plan[:len(CENTRAL_FRESH_ROUTES)] == [(route, 1) for route in CENTRAL_FRESH_ROUTES]
+    assert len(full_plan) == len(CENTRAL_FRESH_ROUTES) + 2
+    assert "/owner?" in full_plan[-2][0]
+    assert "/owner?" not in full_plan[-1][0]
     assert any('/bulvar-erkindik?' in route for route, _ in full_plan)
     assert any('/square-ala-too?' in route for route, _ in full_plan)
     low_plan = list(refill_search_plan(19, 12))
@@ -323,6 +326,7 @@ def test_full_reserve_still_searches_fresh_central_offers():
     first_cycle = list(refill_search_plan(25, 1, source_cycle=0))
     second_cycle = list(refill_search_plan(25, 1, source_cycle=1))
     assert first_cycle[len(CENTRAL_FRESH_ROUTES)][0] != second_cycle[len(CENTRAL_FRESH_ROUTES)][0]
+    assert first_cycle[len(CENTRAL_FRESH_ROUTES) + 1][0] != second_cycle[len(CENTRAL_FRESH_ROUTES) + 1][0]
     assert "/owner?" in first_cycle[len(CENTRAL_FRESH_ROUTES)][0]
 
 

@@ -5,7 +5,7 @@ import logging
 import httpx
 
 from sqlalchemy import select,text,func
-from app.config import INVENTORY_SEARCH_URLS
+from app.config import INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS
 from app.listing_policy import RENT_MAX_PRICE
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState
 from app.inventory import InventoryRepository,as_utc,discovery_period_start,publication_window_open
@@ -37,6 +37,15 @@ CENTRAL_FRESH_ROUTES = tuple(
 def refill_search_plan(queued, page_start, source_cycle=0):
     # A full reserve still needs fresh central listings to replace outgoing stock.
     yield from ((route, 1) for route in CENTRAL_FRESH_ROUTES)
+    owner_end = 14 + len(INVENTORY_OWNER_DISTRICTS)
+    owner_district_routes = INVENTORY_SEARCH_URLS[14:owner_end]
+    mixed_district_routes = INVENTORY_SEARCH_URLS[owner_end:-5]
+    # Keep discovering outside the central pass even when the queue is full.
+    # Rotate routes so every configured district eventually gets a fresh read.
+    if owner_district_routes:
+        yield owner_district_routes[source_cycle % len(owner_district_routes)], 1
+    if mixed_district_routes:
+        yield mixed_district_routes[source_cycle % len(mixed_district_routes)], 1
     if queued < 20:
         yield from ((route, 2) for route in CENTRAL_FRESH_ROUTES)
         # Rotate one further page while stock is thin. Page one stays fresh.
@@ -45,13 +54,10 @@ def refill_search_plan(queued, page_start, source_cycle=0):
     if queued < 40:
         fresh_routes = INVENTORY_SEARCH_URLS[:10]
         room_routes = INVENTORY_SEARCH_URLS[10:14]
-        owner_district_routes = INVENTORY_SEARCH_URLS[14:-5]
         agency_routes = INVENTORY_SEARCH_URLS[-5:]
         # Read a different room, owner district, and (if stock is thin)
         # agency route near the start of every cycle. Long detail reads must
         # not keep the collector on the same first routes forever.
-        if owner_district_routes:
-            yield owner_district_routes[source_cycle % len(owner_district_routes)], 1
         if room_routes:
             yield room_routes[source_cycle % len(room_routes)], 1
         if queued < 20 and agency_routes:
@@ -101,7 +107,7 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 6):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 7):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)

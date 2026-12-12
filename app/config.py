@@ -146,6 +146,11 @@ INVENTORY_OWNER_DISTRICTS = (
         if slug not in INVENTORY_PRIORITY_DISTRICTS
     ),
 )
+INVENTORY_MIXED_DISTRICTS = (
+    "tunguch", "alamedin-rynok", "oshskij-rynok",
+    "molodaya-gvardiya", "7-mkr", "alamedin-1", "yug-2",
+    "med-akademiya", "4-mkr", "5-mkr", "6-mkr", "8-mkr",
+)
 # Broad mixed-author searches make unknown authors discoverable.
 # Every detail is classified before it can enter publication.
 INVENTORY_SEARCH_URLS: tuple[str, ...] = (
@@ -167,6 +172,11 @@ INVENTORY_SEARCH_URLS: tuple[str, ...] = (
       for low, high in ((25000, 29999), (30000, RENT_MAX_PRICE))),
     *(f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
       for district in INVENTORY_OWNER_DISTRICTS),
+    # Mixed district routes expose ordinary landlords and realtor fallback
+    # hidden behind the owner-only search, while detail policy keeps the same
+    # rent, room, phone, lodging, and exclusion checks.
+    *(f"{_INVENTORY_BASE}{district}?price[from]=25000&price[to]={RENT_MAX_PRICE}"
+      for district in INVENTORY_MIXED_DISTRICTS),
     *(f"{_INVENTORY_BASE}agent/real-estate-agency?price[from]={low}&price[to]={high}"
       for low, high in ((25000,RENT_MAX_PRICE),(25000,27999),(28000,31999),(32000,35999),(36000,RENT_MAX_PRICE))),
 )
