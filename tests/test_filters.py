@@ -250,6 +250,18 @@ def test_lodging_businesses_are_rejected(term):
     assert reason == "lodging_business"
 
 
+def test_hotel_type_in_structured_field_is_rejected_with_owner_label():
+    ad = make_ad(
+        source_title="Сдаётся 1-комнатная квартира",
+        source_description="Долгосрочно, Бишкек",
+        source_params=[{"name": "Тип жилья", "value": "Гостиница"}],
+    )
+    assert not listing_policy_eligible(ad)
+    assert is_substandard_structure(ad)
+    assert is_allowed(ad, city="Бишкек", max_price=40_000,
+                      rooms=SOURCE_ALLOWED_ROOMS) == (False, "lodging_business")
+
+
 def test_kotelnaya_address_does_not_trigger_hotel_filter():
     ad = make_ad(source_description="Квартира рядом с котельной")
     assert not is_substandard_structure(ad)
@@ -815,7 +827,7 @@ def test_searches_cover_owner_mixed_and_agency_inventory():
     assert set(INVENTORY_OWNER_DISTRICTS) == {
         slug for slug, _ in LALAFO_DISTRICT_FILTERS
     }
-    assert len(INVENTORY_SEARCH_URLS) == 15 + len(INVENTORY_OWNER_DISTRICTS)
+    assert len(INVENTORY_SEARCH_URLS) == 19 + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/agent/real-estate-agency?' in url for url in INVENTORY_SEARCH_URLS) == 5
 

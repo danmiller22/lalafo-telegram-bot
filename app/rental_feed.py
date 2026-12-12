@@ -34,7 +34,7 @@ CENTRAL_FRESH_ROUTES = tuple(
 
 
 
-def refill_search_plan(queued, page_start):
+def refill_search_plan(queued, page_start, source_cycle=0):
     # A full reserve still needs fresh central listings to replace outgoing stock.
     yield from ((route, 1) for route in CENTRAL_FRESH_ROUTES)
     if queued < 20:
@@ -44,6 +44,18 @@ def refill_search_plan(queued, page_start):
         yield from ((route, depth) for route in CENTRAL_FRESH_ROUTES)
     if queued < 40:
         fresh_routes = INVENTORY_SEARCH_URLS[:10]
+        room_routes = INVENTORY_SEARCH_URLS[10:14]
+        owner_district_routes = INVENTORY_SEARCH_URLS[14:-5]
+        agency_routes = INVENTORY_SEARCH_URLS[-5:]
+        # Read a different room, owner district, and (if stock is thin)
+        # agency route near the start of every cycle. Long detail reads must
+        # not keep the collector on the same first routes forever.
+        if owner_district_routes:
+            yield owner_district_routes[source_cycle % len(owner_district_routes)], 1
+        if room_routes:
+            yield room_routes[source_cycle % len(room_routes)], 1
+        if queued < 20 and agency_routes:
+            yield agency_routes[source_cycle % len(agency_routes)], 1
         yield from ((route, 1) for route in fresh_routes)
         if queued < 20:
             depth = 2 + (page_start - 1) % 6
@@ -89,11 +101,12 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 5):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 6):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
         page_start = int(previous.value.get('next_page', 1))
+        source_cycle = int(previous.value.get('source_cycle', 0))
     stored=pages=details=page_errors=detail_errors=0
     queued = before
     try:
@@ -107,7 +120,7 @@ async def refill(runtime, *, central_only=False):
             depths = (1, 2, *range(start_depth, start_depth + 4))
             search_plan = tuple((route, depth) for depth in depths for route in CENTRAL_FRESH_ROUTES)
         else:
-            search_plan = tuple((route, depth) for route, depth in refill_search_plan(queued, page_start)
+            search_plan = tuple((route, depth) for route, depth in refill_search_plan(queued, page_start, source_cycle)
                                 if route not in CENTRAL_FRESH_ROUTES)
         if search_plan:
             seen=set(known)
@@ -198,10 +211,11 @@ async def refill(runtime, *, central_only=False):
             'stored': stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
             'dispatch_exit_code': dispatch_result, **dispatch_stats,
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
+            'source_cycle': source_cycle + (0 if central_only else 1),
         }, error="CentralDispatchFailed" if dispatch_result else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + (0 if central_only else 1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 

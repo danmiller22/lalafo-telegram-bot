@@ -35,6 +35,23 @@ def is_lodging_offer(text: str) -> bool:
     return bool(LODGING_RE.search(normalized))
 
 
+def is_lodging_listing(ad: object) -> bool:
+    """Check the ad text and structured accommodation fields."""
+    if is_lodging_offer(" ".join((
+        str(getattr(ad, "source_title", "") or ""),
+        str(getattr(ad, "source_description", "") or ""),
+    ))):
+        return True
+    for item in getattr(ad, "source_params", None) or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").casefold()
+        if any(term in name for term in ("тип жилья", "тип недвижимости", "тип здания", "тип объекта", "вид жилья", "объект")):
+            if is_lodging_offer(str(item.get("value") or "")):
+                return True
+    return False
+
+
 def extract_kgs_price(text: str) -> int | None:
     values: list[int] = []
     for match in PRICE_RE.finditer(text or ""):

@@ -29,7 +29,7 @@ from app.state import PostedState, ad_fingerprint, normalized_district
 from app.listing_quality import central_intersection, district_priority, mix_prices, rental_value_band
 from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, listing_policy_eligible
 from app.telegram.formatting import format_apartment
-from app.telegram.source_filter import is_lodging_offer
+from app.telegram.source_filter import is_lodging_listing
 from app.telegram.sources import (
     fetch_lalafo_urls,
     fetch_telegram_apartments,
@@ -419,7 +419,7 @@ def is_substandard_structure(ad: LalafoAd) -> bool:
         "полуподвал",
         "коридорного типа",
     )
-    if re.search(r"(?:арендага|ижарага).{0,30}\bкерек\b", text) or any(term in text for term in blocked_terms) or is_lodging_offer(text):
+    if re.search(r"(?:арендага|ижарага).{0,30}\bкерек\b", text) or any(term in text for term in blocked_terms) or is_lodging_listing(ad):
         return True
 
     params = {

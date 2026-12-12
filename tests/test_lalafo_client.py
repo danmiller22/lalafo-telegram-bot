@@ -282,9 +282,13 @@ async def test_detail_api_fallback_rejects_mismatched_id():
 
 
 def test_inventory_search_includes_studios_and_one_room():
+    room_specific = 0
     for url in INVENTORY_SEARCH_URLS:
         params = LalafoClient._search_params(url, 1)
-        assert {value for key,value in params if key.startswith("parameters[69]")} == {"15496", "2773"}
+        room_ids = {value for key,value in params if key.startswith("parameters[69]")}
+        assert room_ids in ({"15496", "2773"}, {"15496"}, {"2773"})
+        room_specific += len(room_ids) == 1
+    assert room_specific == 4
 
 @pytest.mark.asyncio
 async def test_detail_html_parser_does_not_block_customer_event_loop(monkeypatch):

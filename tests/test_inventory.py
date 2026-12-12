@@ -1014,6 +1014,25 @@ async def test_claim_starts_with_owner_and_skips_realtor(repositories):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("publication_clock")
+async def test_claim_prefers_owner_outside_center_to_central_realtor(repositories):
+    apartments, _, sessions = repositories
+    now = datetime.now(timezone.utc)
+    owner = await apartments.upsert_discovered(make_ad(lalafo_id=99111, district="7 мкр"))
+    realtor = await apartments.upsert_discovered(make_ad(
+        lalafo_id=99112, owner_listing=False, district="ЦУМ"
+    ))
+    async with sessions.begin() as session:
+        for index, apartment in enumerate((realtor, owner)):
+            session.add(ApartmentInventoryQueue(
+                apartment_id=apartment.id, scheduled_at=now - timedelta(minutes=1),
+                window_key="owner-first", sequence=index + 1,
+            ))
+    claimed = await InventoryRepository(sessions).claim_due(now=now)
+    assert claimed.apartment_id == owner.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("publication_clock")
 async def test_claim_restores_requested_mix_after_realtor_heavy_publications(repositories):
     apartments, _, sessions = repositories
     now = datetime.now(timezone.utc)

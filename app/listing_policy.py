@@ -59,7 +59,8 @@ def seller_policy_eligible(
 
 def listing_policy_eligible(ad: Any) -> bool:
     from app.lalafo.exclusions import is_excluded_contact
-    return not is_excluded_contact(ad) and seller_policy_eligible(
+    from app.telegram.source_filter import is_lodging_listing
+    return not is_excluded_contact(ad) and not is_lodging_listing(ad) and seller_policy_eligible(
         seller_type=getattr(ad, "seller_type", "unknown"),
         owner_listing=bool(getattr(ad, "owner_listing", False)),
         price=int(getattr(ad, "price", 0) or 0),

@@ -1227,12 +1227,12 @@ class InventoryRepository:
                     return None
             requested_rows = [row for row in due_rows if row[4].startswith(REQUESTED_WINDOW_PREFIX)]
             due_rows = requested_rows or due_rows
-            # Take the best available location tier first. Owners remain the
-            # first choice within that tier; the daily count has no area cap.
-            best_location = min(central_location_rank(row[1]) for row in due_rows)
-            due_rows = [row for row in due_rows if central_location_rank(row[1]) == best_location]
+            # Use an available owner before any realtor fallback, then choose
+            # the best location within that seller group.
             preferred_seller_rows = [row for row in due_rows if row[2] == "owner"]
             due_rows = preferred_seller_rows or due_rows
+            best_location = min(central_location_rank(row[1]) for row in due_rows)
+            due_rows = [row for row in due_rows if central_location_rank(row[1]) == best_location]
             recent_prices = [row.price for row in day_publications if as_utc(row.published_at) <= now][:6]
             recent_buckets = [price_bucket(price) for price in recent_prices]
             day_price_counts = {}
