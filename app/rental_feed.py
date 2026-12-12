@@ -27,6 +27,8 @@ CENTRAL_FRESH_ROUTES = tuple(
         'filarmoniya', 'bishkek-park-trc', 'mossovet', 'tsum',
         'dordoi-plaza-shopping-center', 'zolotoj-kvadrat', 'manasabokonbaeva',
         'bulvar-erkindik', 'square-ala-too', 'vostok-5',
+        'goin', 'victory-square', 'panfilov-park-spartak-stadium',
+        '1000-melochey', 'bokonbaevaumetalieva',
     )
 )
 

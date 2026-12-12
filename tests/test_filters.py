@@ -815,8 +815,8 @@ def test_searches_cover_owner_mixed_and_agency_inventory():
     assert set(INVENTORY_OWNER_DISTRICTS) == {
         slug for slug, _ in LALAFO_DISTRICT_FILTERS
     }
-    assert len(INVENTORY_SEARCH_URLS) == 60
-    assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 50
+    assert len(INVENTORY_SEARCH_URLS) == 15 + len(INVENTORY_OWNER_DISTRICTS)
+    assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/agent/real-estate-agency?' in url for url in INVENTORY_SEARCH_URLS) == 5
 
 
