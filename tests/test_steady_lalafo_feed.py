@@ -320,6 +320,10 @@ def test_full_reserve_still_searches_fresh_central_offers():
     for route in INVENTORY_SEARCH_URLS[:10]:
         assert (route, 1) in low_plan
         assert (route, 7) in low_plan
+    first_cycle = list(refill_search_plan(25, 1, source_cycle=0))
+    second_cycle = list(refill_search_plan(25, 1, source_cycle=1))
+    assert first_cycle[len(CENTRAL_FRESH_ROUTES)][0] != second_cycle[len(CENTRAL_FRESH_ROUTES)][0]
+    assert "/owner?" in first_cycle[len(CENTRAL_FRESH_ROUTES)][0]
 
 
 @pytest.mark.asyncio

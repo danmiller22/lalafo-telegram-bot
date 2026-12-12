@@ -159,6 +159,12 @@ INVENTORY_SEARCH_URLS: tuple[str, ...] = (
     f"{_INVENTORY_BASE}owner?price[from]=28000&price[to]=31999",
     f"{_INVENTORY_BASE}owner?price[from]=32000&price[to]=35999",
     f"{_INVENTORY_BASE}owner?price[from]=36000&price[to]={RENT_MAX_PRICE}",
+    # Split the mixed feed by room count and price so fresh cheap flats are
+    # reachable even when the combined search has many newer expensive ads.
+    *(f"https://lalafo.kg/bishkek/kvartiry/arenda-kvartir/"
+      f"dolgosrochnaya-arenda-kvartir/{room}?price[from]={low}&price[to]={high}"
+      for room in ("studio", "1-bedroom")
+      for low, high in ((25000, 29999), (30000, RENT_MAX_PRICE))),
     *(f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
       for district in INVENTORY_OWNER_DISTRICTS),
     *(f"{_INVENTORY_BASE}agent/real-estate-agency?price[from]={low}&price[to]={high}"

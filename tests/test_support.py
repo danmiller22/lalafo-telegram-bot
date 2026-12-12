@@ -281,4 +281,4 @@ def test_payment_review_never_asks_customer_to_type_payment_details():
 def test_typed_commands_are_redirected_to_buttons():
     answer = fallback_answer("/want")
     assert "кнопками" in answer
-    assert "Подать заявку" in answer
+    assert "Разместить „Ищу квартиру“" in answer
