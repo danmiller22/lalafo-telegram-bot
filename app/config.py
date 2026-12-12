@@ -160,7 +160,7 @@ INVENTORY_SEARCH_URLS: tuple[str, ...] = (
     f"{_INVENTORY_BASE}owner?price[from]=32000&price[to]=35999",
     f"{_INVENTORY_BASE}owner?price[from]=36000&price[to]={RENT_MAX_PRICE}",
     *(f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
-      for district in INVENTORY_OWNER_DISTRICTS[:45]),
+      for district in INVENTORY_OWNER_DISTRICTS),
     *(f"{_INVENTORY_BASE}agent/real-estate-agency?price[from]={low}&price[to]={high}"
       for low, high in ((25000,RENT_MAX_PRICE),(25000,27999),(28000,31999),(32000,35999),(36000,RENT_MAX_PRICE))),
 )
