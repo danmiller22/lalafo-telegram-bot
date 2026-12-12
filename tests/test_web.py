@@ -1263,3 +1263,40 @@ async def test_unavailable_contact_never_creates_a_checkout(monkeypatch, handler
     assert 'payment_url' not in result
     payments.submit.assert_not_awaited()
     service.begin_payment.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_switching_tariff_discards_only_unopened_checkout_before_submit(monkeypatch):
+    from fastapi import BackgroundTasks
+    from app import xpay
+
+    order = []
+    async def discard(*args, **kwargs):
+        order.append(("discard", kwargs["plan"]))
+        return True
+    async def begin_payment(**kwargs):
+        order.append(("submit", kwargs["plan"]))
+        return SimpleNamespace(request=SimpleNamespace(
+            id=1, status="awaiting_receipt", plan=LIFETIME_PLAN,
+        ))
+
+    monkeypatch.setattr(xpay, "discard_unopened_checkout", discard)
+    monkeypatch.setattr(web, "_miniapp_contact_status", AsyncMock(return_value=SimpleNamespace(
+        status="unpaid", apartment=SimpleNamespace(id=42), plan=None,
+    )))
+    monkeypatch.setattr(web, "_miniapp_result_payload", lambda result: {"status": result.status})
+    monkeypatch.setattr(web, "_xpay_checkout_url", AsyncMock(return_value="https://pay.xpay.kg/test"))
+    settings = Settings(_env_file=None, xpay_client_id="id", xpay_client_secret="secret",
+                        xpay_service_uuid="uuid", telegram_webhook_url="https://example.test/webhook")
+    runtime = SimpleNamespace(workflow_data={
+        "service": SimpleNamespace(begin_payment=begin_payment),
+        "payments": SimpleNamespace(sessions=object()),
+        "terms_consents": SimpleNamespace(accept=AsyncMock()),
+    })
+    result = await web._start_miniapp_checkout(
+        web.MiniAppRequest(init_data="test", start_param="test", plan=LIFETIME_PLAN),
+        BackgroundTasks(),
+        (settings, runtime, SimpleNamespace(id=7, username=None, first_name=None), 42),
+    )
+    assert order == [("discard", WEEKLY_PLAN), ("submit", LIFETIME_PLAN)]
+    assert result["payment_url"] == "https://pay.xpay.kg/test"
