@@ -1938,6 +1938,18 @@ async def _start_miniapp_checkout(payload, background_tasks, context):
     payment_request = None
     if result.status != "approved":
         await runtime.workflow_data["terms_consents"].accept(user.id)
+        payment_sessions = getattr(runtime.workflow_data.get("payments"), "sessions", None)
+        if settings.xpay_auto_enabled and payment_sessions is not None:
+            # A previous Mini App may have prefetched a different tariff.
+            # Close only checkouts that were never opened, before submit()
+            # changes the account's request plan.
+            from app.xpay import discard_unopened_checkout
+            for previous_plan in OFFERED_CONTACT_PLANS:
+                if previous_plan != plan:
+                    await discard_unopened_checkout(
+                        payment_sessions,
+                        user_id=user.id, plan=previous_plan,
+                    )
         try:
             submission = await service.begin_payment(
                 user_id=user.id,
