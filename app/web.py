@@ -1442,7 +1442,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve"])
+                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve", "dec13_repeats"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(

@@ -26,6 +26,11 @@ from scripts.scrape_publish import apartment_to_ad
 logger=logging.getLogger(__name__)
 
 
+# Managed copy -> public original. These have their own three-hour schedule.
+DEC13_ORIGINALS = {117021975: 115300569, 119075807: 117238045,
+                   119075808: 119056339, 119075809: 118833425, 117274218: 102458965}
+
+
 def shared_photos(own,original):
     def photos(ad):return {PurePosixPath(urlsplit(url).path).name.casefold() for url in ad.photo_urls}
     return len(photos(own)&photos(original))
@@ -239,6 +244,8 @@ async def scan_profile(runtime, *, requested=False):
             active=len(own_items)
             own_ids={int(r['id']) for r in own_items}
             for raw in own_items:
+                if int(raw["id"]) in DEC13_ORIGINALS:
+                    continue
                 raw=await optional_detail(source,int(raw['id']))
                 if raw is None:continue
                 if int(raw.get('user_id') or 0)!=profile:raise ValueError('ProfileOwnerMismatch')
