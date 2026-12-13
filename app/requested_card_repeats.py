@@ -37,10 +37,47 @@ async def repeat_requested_cards(runtime):
             logger.warning("Requested card repeat needs attention: %s", type(exc).__name__)
 
 
+async def repeat_dec13(runtime):
+    from app.profile_originals import DEC13_ORIGINALS
+    from app.rental_feed import claim_cycle, finish_cycle
+    from app.inventory import as_utc
+    from app.lalafo.public_feed import PublicFeed, parsed_public_ad
+    from scripts.publish_inventory import _valid
+
+    settings = runtime.workflow_data["settings"]
+    if settings.telegram_group_id != -1004389602150:
+        return
+    repo = runtime.workflow_data["apartments"]
+    key = "dec13_repeats"
+    if not await claim_cycle(repo.sessions, key, interval=timedelta(minutes=2)):
+        return
+    pending = []
+    for source_id in DEC13_ORIGINALS.values():
+        row = await repo.get_by_lalafo(source_id)
+        if not row or not row.published_at or as_utc(row.published_at) <= datetime.now(timezone.utc) - INTERVAL:
+            pending.append(source_id)
+    sent = 0
+    if pending:
+        async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as feed:
+            for source_id in pending:
+                try:
+                    ad = parsed_public_ad(await feed.detail(source_id))
+                    if ad.rooms == "1" and ad.photo_urls and _valid(ad, settings)[0]:
+                        sent += int(await send_original(runtime, ad, repeat_after=INTERVAL))
+                except Exception as exc:
+                    logger.warning("Repeat %s failed: %s", source_id, type(exc).__name__)
+    await finish_cycle(repo.sessions, key, {"scheduled": len(DEC13_ORIGINALS),
+        "due_at_start": len(pending), "sent": sent})
+
+
 async def run_requested_card_repeats(runtime):
     while True:
         try:
             await repeat_requested_cards(runtime)
         except Exception as exc:
             logger.warning("Requested card repeat cycle failed: %s", type(exc).__name__)
+        try:
+            await repeat_dec13(runtime)
+        except Exception as exc:
+            logger.warning("December repeat cycle failed: %s", type(exc).__name__)
         await asyncio.sleep(30)
