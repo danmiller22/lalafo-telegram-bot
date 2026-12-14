@@ -1495,7 +1495,7 @@ async def health() -> JSONResponse:
             "publication_policy": {
                 "daily_target": MAX_PUBLICATIONS_PER_DAY, "max_rent_price": RENT_MAX_PRICE, "start": "05:00", "end": "02:00",
                 "timezone": "Asia/Bishkek", "spacing_minutes": 10, "central_batch_interval_hours": 2, "watermark_check": False,
-                "repeat_after_hours": 72, "allowed_sources": ["lalafo.kg", "t.me"],
+                "repeat_after_hours": 48, "allowed_sources": ["lalafo.kg", "t.me"],
                 "feed_runner": "koyeb", "minimum_reserve": 20,
                 "selection_priority": "named_center_then_value_then_price",
                 "market_preference": {"refresh": "daily", "max_median_ratio": 1.1, "minimum_samples": 5},

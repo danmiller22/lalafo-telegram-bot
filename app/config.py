@@ -177,6 +177,12 @@ INVENTORY_SEARCH_URLS: tuple[str, ...] = (
     # rent, room, phone, lodging, and exclusion checks.
     *(f"{_INVENTORY_BASE}{district}?price[from]=25000&price[to]={RENT_MAX_PRICE}"
       for district in INVENTORY_MIXED_DISTRICTS),
+    # Search each priority district separately by room and price band.
+    *(f"https://lalafo.kg/bishkek/kvartiry/arenda-kvartir/"
+      f"dolgosrochnaya-arenda-kvartir/{room}/{district}/?price[from]={low}&price[to]={high}"
+      for district in INVENTORY_PRIORITY_DISTRICTS
+      for room in ("studio", "1-bedroom")
+      for low, high in ((25000, 34999), (35000, RENT_MAX_PRICE))),
     *(f"{_INVENTORY_BASE}agent/real-estate-agency?price[from]={low}&price[to]={high}"
       for low, high in ((25000,RENT_MAX_PRICE),(25000,27999),(28000,31999),(32000,35999),(36000,RENT_MAX_PRICE))),
 )
