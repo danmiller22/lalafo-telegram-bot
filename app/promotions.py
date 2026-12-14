@@ -8,9 +8,9 @@ from app.telegram.formatting import is_supported_source
 from app.models import Apartment, ApartmentInventoryQueue, LalafoAutoReplyMeta, RequestedCardPromotion, RequestedCardPublication
 
 DAILY_REQUESTED_CARD_LIMIT = 2
-REQUESTED_CARD_GAP = timedelta(hours=12)
+REQUESTED_CARD_GAP = timedelta(hours=48)
 THREE_HOUR_REPEAT_PREFIX = 'requested_3h:'
-THREE_HOUR_REPEAT_GAP = timedelta(hours=3)
+THREE_HOUR_REPEAT_GAP = timedelta(hours=48)
 REQUESTED_WINDOW_PREFIX = 'requested-card:'
 EXTERNAL_REPEAT_RECEIPT_PREFIX = 'external_2h:'
 
@@ -164,7 +164,7 @@ async def promotion_work(session, *, now, day_start, day_end):
         continuous = apartment.id in continuous_ids
         remaining = max(0, limit - count if continuous else min(limit - count, limit - campaign_count))
         # A new explicit batch includes one immediate send, then the normal gap.
-        immediate = three_hour and campaign_count == 0 and latest < utc(promotion.requested_at)
+        immediate = three_hour and campaign_count == 0 and latest + gap <= now
         never_posted = public_three_hour and recent is None and apartment.published_at is None
         next_send = now if immediate or never_posted else max(now, latest + gap)
         end = day_end if continuous else min(day_end, utc(promotion.expires_at))

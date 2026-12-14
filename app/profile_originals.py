@@ -56,7 +56,8 @@ async def verified_photos(own,original,matcher):
         or await matcher.matches(own.photo_urls,original.photo_urls))
 
 
-async def reserve_original(sessions,apartment, *, repeat_after=timedelta(hours=2)):
+async def reserve_original(sessions,apartment, *, repeat_after=timedelta(hours=48)):
+    repeat_after = max(repeat_after, timedelta(hours=48))
     now=datetime.now(timezone.utc)
     async with sessions.begin() as session:
         if session.bind.dialect.name=='postgresql':
@@ -71,7 +72,7 @@ async def reserve_original(sessions,apartment, *, repeat_after=timedelta(hours=2
                 select(ApartmentInventoryQueue.apartment_id).where(ApartmentInventoryQueue.status=='uncertain'))
         ))).all())
         if ListingIndex(legacy_uncertain).contains(apartment_to_ad(apartment)):return None
-        recent=list((await session.scalars(select(Apartment).where(Apartment.published_at>now-timedelta(hours=2)))).all())
+        recent=list((await session.scalars(select(Apartment).where(Apartment.published_at>now-timedelta(hours=48)))).all())
         if ListingIndex(recent).contains(apartment_to_ad(apartment)):return None
         busy=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='publishing')) or 0)
         if busy:return None
@@ -97,7 +98,7 @@ async def reserve_original(sessions,apartment, *, repeat_after=timedelta(hours=2
         return row.id
 
 
-async def send_original(runtime,ad, *, repeat_after=timedelta(hours=2)):
+async def send_original(runtime,ad, *, repeat_after=timedelta(hours=48)):
     settings=runtime.workflow_data['settings'];repo=runtime.workflow_data['apartments'];sessions=repo.sessions
     if not _valid(ad,settings)[0]:return False
     apartment=await repo.upsert_discovered(ad)

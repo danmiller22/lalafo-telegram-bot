@@ -15,7 +15,7 @@ from tests.helpers import make_ad
 
 
 def test_strict_feed_policy():
-    assert REPOST_AFTER_HOURS == 72
+    assert REPOST_AFTER_HOURS == 48
     assert MAX_PUBLICATIONS_PER_DAY == 100
     settings=Settings()
     assert _valid(make_ad(),settings)[0]

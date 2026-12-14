@@ -48,7 +48,7 @@ MAX_NON_OWNERS_PER_DAY = MAX_PUBLICATIONS_PER_DAY
 TARGET_NON_OWNERS_PER_PERIOD = 0
 # Ordinary daily slots are fresh-only. Managed promotions have their own
 # explicitly requested repeat schedule and do not turn an old card into new.
-REPOST_AFTER_HOURS = 72
+REPOST_AFTER_HOURS = 48
 MAX_REPOSTS_PER_PERIOD = 0
 MAX_FRESH_STOCK_LOAD = 600
 HISTORICAL_STOCK_DAYS = 30
