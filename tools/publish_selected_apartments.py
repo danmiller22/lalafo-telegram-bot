@@ -610,6 +610,12 @@ async def run() -> int:
 
                 ad = apartment_to_ad(apartment)
             card_source = ad
+            from app.lalafo.exclusions import is_excluded_contact
+
+            if is_excluded_contact(card_source):
+                logger.warning("Selected apartment excluded by contact policy")
+                failures += 1
+                continue
             if (
                 not force_repost
                 and managed is None
