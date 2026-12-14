@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from html import escape
 from urllib.parse import parse_qsl
 
-from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
+from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE, THREE_DAY_PRICE
 from app.terms import TERMS_TEXT
 from app.telegram.ad_links import AD_START_PARAMS
 
@@ -145,9 +145,14 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   <a id="other-apartments" class="button secondary hidden" href="https://t.me/rentifykg">Смотреть актуальные квартиры</a>
   <p id="listing-preview" class="listing-preview hidden"></p>
   <div id="tariff-description">
+    <button id="pay-three-day" class="tariff-button" aria-pressed="false"{'' if payment_urls else ' disabled'}>
+      <span class="plan-marker" aria-hidden="true"></span>
+      <span class="plan-heading">На 3 дня</span>
+      <span class="plan-price">{THREE_DAY_PRICE} сом</span>
+    </button>
     <button id="pay-weekly" class="tariff-button" aria-pressed="true"{'' if payment_urls else ' disabled'}>
       <span class="plan-marker" aria-hidden="true"></span>
-      <span class="plan-heading">На 7 дней</span>
+      <span class="plan-heading">На 7 дней · Популярный</span>
       <span class="plan-price">{WEEK_PRICE} сом</span>
     </button>
     <button id="pay-lifetime" class="tariff-button" aria-pressed="false"{'' if payment_urls else ' disabled'}>
@@ -157,6 +162,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     </button>
   </div>
   <section id="access-benefits" class="access-benefits" aria-label="Условия доступа">
+    <p>{THREE_DAY_PRICE} сом - все контакты на 3 дня</p>
     <p>{WEEK_PRICE} сом - все контакты на 7 дней</p>
     <p>{LIFETIME_PRICE} сом - все контакты навсегда</p>
   </section>
@@ -193,7 +199,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   let apartmentUnavailable = false;
   let sessionReady = false;
   let sessionLoading = false;
-  const offeredPlans = ["weekly_7d", "lifetime"];
+  const offeredPlans = ["three_days", "weekly_7d", "lifetime"];
   let selectedPlan = "weekly_7d";
   let lastSession = null;
   let tariffsView = false;
@@ -304,7 +310,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (waiting) selectedPlan = data.plan;
     el("title").textContent = approved ? "Квартира" : waiting ? "Оплата" : "Контакты квартир";
     show("title", !apartmentUnavailable);
-    el("intro").textContent = approved ? "" : waiting ? (data.plan === "weekly_7d" ? "7 дней · {WEEK_PRICE} сом" : data.plan === "lifetime" ? "Навсегда · {LIFETIME_PRICE} сом" : "Подтверждение ранее начатой оплаты") : "Выберите тариф";
+    el("intro").textContent = approved ? "" : waiting ? (data.plan === "three_days" ? "3 дня · {THREE_DAY_PRICE} сом" : data.plan === "weekly_7d" ? "7 дней · {WEEK_PRICE} сом" : data.plan === "lifetime" ? "Навсегда · {LIFETIME_PRICE} сом" : "Подтверждение ранее начатой оплаты") : "Выберите тариф";
     show("intro", !approved && !apartmentUnavailable);
     show("apartment", approved);
     show("phone", approved);
@@ -321,6 +327,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     show("agreement-caption", !approved && !apartmentUnavailable);
     show("pay-lifetime", canPay);
     show("pay-weekly", canPay);
+    show("pay-three-day", canPay);
     show("personal-setup", approved && data.plan === "personal");
     if (data.personal_setup_url) el("personal-setup").href = data.personal_setup_url;
     if (returnToBot && data.personal_setup_url) {{
@@ -389,6 +396,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       sessionReady = true;
       el("pay-lifetime").disabled = false;
       el("pay-weekly").disabled = false;
+      el("pay-three-day").disabled = false;
       el("pay-now").disabled = false;
     }}
     catch (error) {{
@@ -537,8 +545,9 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
   }};
   function updatePlanSelection() {{
-    el("pay-now").textContent = selectedPlan === "lifetime" ? "Оплатить {LIFETIME_PRICE} сом" : "Оплатить {WEEK_PRICE} сом";
+    el("pay-now").textContent = selectedPlan === "lifetime" ? "Оплатить {LIFETIME_PRICE} сом" : selectedPlan === "three_days" ? "Оплатить {THREE_DAY_PRICE} сом" : "Оплатить {WEEK_PRICE} сом";
     el("pay-lifetime").setAttribute("aria-pressed", String(selectedPlan === "lifetime"));
+    el("pay-three-day").setAttribute("aria-pressed", String(selectedPlan === "three_days"));
     el("pay-weekly").setAttribute("aria-pressed", String(selectedPlan === "weekly_7d"));
   }}
   let planSwitch = null;
@@ -569,6 +578,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     updatePlanSelection();
     if (prefetchCheckout && sessionReady && previous !== plan) switchPrefetchedPlan(previous, plan);
   }}
+  el("pay-three-day").onclick = () => selectPlan("three_days");
   el("pay-weekly").onclick = () => selectPlan("weekly_7d");
   el("pay-lifetime").onclick = () => selectPlan("lifetime");
   el("retry-session").onclick = load;

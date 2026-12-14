@@ -7,11 +7,13 @@ from datetime import datetime, timedelta
 # New grants on this tariff are lifetime; old dated grants retain their dates.
 WEEK_PLAN = "week"
 WEEKLY_PLAN = "weekly_7d"
+THREE_DAY_PLAN = "three_days"
+THREE_DAY_PRICE = 299
 LIFETIME_ACCESS_PLANS = (WEEK_PLAN, "lifetime")
 MONTH_PLAN = "month"
 LIFETIME_PLAN = "lifetime"
 PERSONAL_PLAN = "personal"
-OFFERED_CONTACT_PLANS = (WEEKLY_PLAN, LIFETIME_PLAN)
+OFFERED_CONTACT_PLANS = (THREE_DAY_PLAN, WEEKLY_PLAN, LIFETIME_PLAN)
 PERSONAL_PRICE = 999
 PERSONAL_DURATION = timedelta(days=30)
 LIFETIME_PRICE = 999
@@ -26,7 +28,7 @@ MONTH_DURATION = timedelta(days=30)
 
 
 def plan_price(plan: str) -> int:
-    prices = {PERSONAL_PLAN: PERSONAL_PRICE, WEEK_PLAN: LEGACY_WEEK_PRICE, WEEKLY_PLAN: WEEK_PRICE, MONTH_PLAN: MONTH_PRICE, LIFETIME_PLAN: LIFETIME_PRICE}
+    prices = {THREE_DAY_PLAN: THREE_DAY_PRICE, PERSONAL_PLAN: PERSONAL_PRICE, WEEK_PLAN: LEGACY_WEEK_PRICE, WEEKLY_PLAN: WEEK_PRICE, MONTH_PLAN: MONTH_PRICE, LIFETIME_PLAN: LIFETIME_PRICE}
     try:
         return prices[plan]
     except KeyError as exc:
@@ -34,11 +36,11 @@ def plan_price(plan: str) -> int:
 
 
 def plan_label(plan: str) -> str:
-    labels = {PERSONAL_PLAN: "Под вас: персональный подбор на 30 дней", WEEK_PLAN: "Бессрочный доступ", WEEKLY_PLAN: "Доступ на 7 дней", MONTH_PLAN: "Премиум: 30 дней", LIFETIME_PLAN: "Доступ к контактам навсегда"}
+    labels = {THREE_DAY_PLAN: "Доступ на 3 дня", PERSONAL_PLAN: "Под вас: персональный подбор на 30 дней", WEEK_PLAN: "Бессрочный доступ", WEEKLY_PLAN: "Доступ на 7 дней", MONTH_PLAN: "Премиум: 30 дней", LIFETIME_PLAN: "Доступ к контактам навсегда"}
     return labels.get(plan, "Неизвестный тариф")
 
 
 def expires_at_for(plan: str, approved_at: datetime) -> datetime | None:
-    durations = {WEEKLY_PLAN: WEEK_DURATION, PERSONAL_PLAN: PERSONAL_DURATION, MONTH_PLAN: MONTH_DURATION}
+    durations = {THREE_DAY_PLAN: timedelta(days=3), WEEKLY_PLAN: WEEK_DURATION, PERSONAL_PLAN: PERSONAL_DURATION, MONTH_PLAN: MONTH_DURATION}
     duration = durations.get(plan)
     return approved_at + duration if duration is not None else None
