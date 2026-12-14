@@ -721,3 +721,28 @@ async def test_manual_approval_records_original_checkout_amount(repositories, se
     async with sessions() as session:
         ledger = await session.scalar(select(PaymentHistory).where(PaymentHistory.payment_request_id == submission.request.id))
         assert ledger.amount == 499
+
+
+@pytest.mark.asyncio
+async def test_three_day_access_is_reusable_and_expires(repositories, service):
+    from app.payment_plans import THREE_DAY_PLAN
+    apartments, payments, sessions = repositories
+    first = await apartments.upsert_discovered(make_ad(lalafo_id=992101))
+    second = await apartments.upsert_discovered(make_ad(lalafo_id=992102))
+    request = await payments.submit(user_id=9921, apartment_id=first.id,
+        username=None, first_name=None, plan=THREE_DAY_PLAN)
+    await payments.mark_payment_claimed(user_id=9921, apartment_id=first.id)
+    before = datetime.now(timezone.utc)
+    assert await service.decide(request.request.id, approve=True, actor_id=999) == "approved"
+    result = await service.contact_status(9921, second.id)
+    assert result.status == "approved"
+    expiry = result.access_expires_at
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    assert before + timedelta(days=3) <= expiry <= datetime.now(timezone.utc) + timedelta(days=3)
+    async with sessions.begin() as session:
+        await session.execute(update(PaymentRequest).where(PaymentRequest.id == request.request.id)
+            .values(access_expires_at=before - timedelta(seconds=1)))
+        await session.execute(update(PaymentHistory).where(PaymentHistory.telegram_user_id == 9921)
+            .values(access_expires_at=before - timedelta(seconds=1)))
+    assert (await service.contact_status(9921, second.id)).status != "approved"

@@ -63,14 +63,16 @@ def test_telegram_init_data_rejects_tampering_and_stale_payload():
     ) is None
 
 
-def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
+def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     html = mini_app_html()
 
     assert "/miniapp/api/session" in html
     assert "/miniapp/api/start" in html
     assert "Выберите тариф" in html
     assert ">Навсегда<" in html
-    assert ">На 7 дней<" in html
+    assert "На 7 дней · Популярный" in html
+    assert ">На 3 дня<" in html
+    assert ">299 сом</span>" in html
     assert "Одна оплата открывает номера всех актуальных квартир на 7 дней." not in html
     assert ">499 сом</span>" in html
     assert 'id="pay-now"' in html
@@ -110,7 +112,7 @@ def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
     assert "искусственного интеллекта" in html
     assert "Риелторы и другие лица могут выдавать себя за хозяев" in html
     first_screen = html.split('id="tariff-description"', 1)[1].split('id="checkout"', 1)[0]
-    assert first_screen.count("<button") == 4
+    assert first_screen.count("<button") == 5
     assert 'id="pay-personal"' not in html
     assert 'Под вас' not in html
     assert '499 сом' in html
