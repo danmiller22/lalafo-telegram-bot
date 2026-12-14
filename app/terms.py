@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models import TermsConsent
-from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
+from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE, THREE_DAY_PRICE
 
 
 TERMS_VERSION = "2026-12-02-v22"
@@ -14,7 +14,7 @@ TERMS_TEXT = (
     "Пользовательское соглашение Rentify\n\n"
     "Rentify предоставляет доступ к контактам из подборки объявлений об аренде в Бишкеке. "
     "Rentify не оказывает риелторских услуг и не является агентством недвижимости.\n\n"
-    f"Доступ к контактам объявлений об аренде квартир стоит {WEEK_PRICE} сом на 7 дней "
+    f"Доступ к контактам объявлений об аренде квартир стоит {THREE_DAY_PRICE} сом на 3 дня, {WEEK_PRICE} сом на 7 дней "
     f"или {LIFETIME_PRICE} сом бессрочно с момента подтверждения оплаты XPAY. Автоматического продления и повторных "
     "списаний нет. Ранее оплаченный бессрочный доступ продолжает действовать без ограничения срока. "
     "Ранее оплаченные тарифы с указанным сроком сохраняют этот срок. "

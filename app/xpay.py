@@ -12,7 +12,7 @@ import httpx
 from sqlalchemy import case, func, select, text, update
 
 from app.models import PaymentRequest, WantedAd, WantedPayment, XPayAttempt
-from app.payment_plans import OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
+from app.payment_plans import THREE_DAY_PLAN, OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
 from app.payments.repository import PaymentRepository
 
 UTC = timezone.utc
@@ -251,6 +251,8 @@ async def _create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=
         service_name, comments = CONTACT_SERVICE if request_id is not None else WANTED_SERVICE
         if wanted_ad_id is not None and placement is not None and placement.kind == "rental":
             service_name, comments = "Размещение квартиры Rentify", "Публикация объявления об аренде"
+        if request_id is not None and request.plan == THREE_DAY_PLAN:
+            service_name, comments = 'Доступ на 3 дня Rentify', 'Оплата доступа Rentify на 3 дня'
         if request_id is not None and request.plan == WEEKLY_PLAN:
             service_name, comments = 'Доступ на 7 дней Rentify', 'Оплата доступа Rentify на 7 дней'
         provider_id, url = await XPayClient(settings).create(amount=amount, payer_id=payer_id,
