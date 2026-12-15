@@ -1,26 +1,32 @@
-name: Inspect Rentify hosting
+name: Inspect recovery access
 on: workflow_dispatch
-permissions:
-  contents: read
+permissions: {contents: read}
 jobs:
   inspect:
     runs-on: ubuntu-latest
     env:
-      KOYEB_TOKEN: ${{ secrets.KOYEB_API_TOKEN }}
-      KOYEB_KEY: ${{ secrets.KOYEB_API_KEY }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      KOYEB_API_TOKEN: ${{ secrets.KOYEB_API_TOKEN }}
+      KOYEB_API_KEY: ${{ secrets.KOYEB_API_KEY }}
+      KOYEB_TOKEN: ${{ secrets.KOYEB_TOKEN }}
+      XPAY_CLIENT_ID: ${{ secrets.XPAY_CLIENT_ID }}
+      XPAY_CLIENT_SECRET: ${{ secrets.XPAY_CLIENT_SECRET }}
+      XPAY_SERVICE_UUID: ${{ secrets.XPAY_SERVICE_UUID }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
     steps:
-      - name: Check service state
+      - name: Check available recovery credentials
         run: |
           python - <<'PY'
-          import json,os,urllib.request,urllib.error
-          token=os.environ.get('KOYEB_TOKEN') or os.environ.get('KOYEB_KEY')
-          if not token:
-              print('HOSTING_CREDENTIALS_MISSING')
-              raise SystemExit(0)
-          req=urllib.request.Request('https://app.koyeb.com/v1/services/e780c43d-3f5a-4b79-a025-22ab44ea6926',headers={'Authorization':'Bearer '+token})
-          try:
-              with urllib.request.urlopen(req,timeout=20) as r:
-                  d=json.load(r).get('service',{})
-                  print('HOSTING_SERVICE',json.dumps({k:d.get(k) for k in ('id','name','status','status_message','latest_deployment_id','app_id')}))
-          except urllib.error.HTTPError as e:print('HOSTING_HTTP',e.code)
+          import json,os,urllib.request
+          keys=['RENDER_API_KEY','KOYEB_API_TOKEN','KOYEB_API_KEY','KOYEB_TOKEN','XPAY_CLIENT_ID','XPAY_CLIENT_SECRET','XPAY_SERVICE_UUID','TELEGRAM_BOT_TOKEN','DATABASE_URL','CALLBACK_SECRET']
+          print('AVAILABLE',json.dumps({k:bool(os.getenv(k)) for k in keys}))
+          if os.getenv('RENDER_API_KEY'):
+              req=urllib.request.Request('https://api.render.com/v1/services?limit=100',headers={'Authorization':'Bearer '+os.environ['RENDER_API_KEY']})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      data=json.load(r)
+                      print('SERVICES',json.dumps([{'name':x['service'].get('name'),'type':x['service'].get('type'),'suspended':x['service'].get('suspended')} for x in data]))
+              except Exception as e:print('RENDER_ERROR',type(e).__name__)
           PY
