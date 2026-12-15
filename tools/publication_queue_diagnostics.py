@@ -1,41 +1,19 @@
-"""Read-only aggregate publisher diagnostics, without contact data."""
-import asyncio
-import json
-from datetime import datetime, timedelta, timezone
-from collections import Counter
-
-from sqlalchemy import select, text
+import asyncio,json
+from sqlalchemy import select
 from app.config import get_settings
 from app.database import create_engine_and_session
-from app.models import Apartment, ApartmentInventoryQueue
-
+from app.models import Apartment
+from app.lalafo.exclusions import is_excluded_agency
+from app.lalafo.models import PHONE_SOURCE_VERSION
 
 async def main():
-    engine, sessions = create_engine_and_session(get_settings().database_url)
-    now = datetime.now(timezone.utc)
-    try:
-        async with sessions() as session:
-            await session.execute(text('SET TRANSACTION READ ONLY'))
-            rows = list((await session.scalars(select(ApartmentInventoryQueue))).all())
-            def utc(value):
-                return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-            stock = list((await session.execute(select(Apartment.rooms, Apartment.active, Apartment.availability_status, Apartment.published_at))).all())
-            print('ROOM_DIAGNOSTICS=' + json.dumps({
-                'available': dict(Counter(row.rooms for row in stock if row.active and row.availability_status != 'unavailable')),
-                'recently_published': dict(Counter(row.rooms for row in stock if row.published_at and utc(row.published_at) > now - timedelta(hours=48))),
-                'unavailable': dict(Counter(row.rooms for row in stock if row.availability_status == 'unavailable')),
-            }), flush=True)
-            print('QUEUE_DIAGNOSTICS=' + json.dumps({
-                'now': now.isoformat(),
-                'statuses': dict(Counter(row.status for row in rows)),
-                'queued_errors': dict(Counter(row.last_error or 'none' for row in rows if row.status == 'queued')),
-                'recent_skipped_errors': dict(Counter(row.last_error or 'none' for row in rows if row.status == 'skipped' and utc(row.updated_at) > now - timedelta(hours=2))),
-                'queued': [{'at': utc(row.scheduled_at).isoformat(), 'error': row.last_error, 'attempts': row.attempts, 'window': row.window_key} for row in rows if row.status == 'queued'],
-                'publishing_claims': [{'claimed_at': utc(row.claimed_at).isoformat() if row.claimed_at else None, 'attempts':row.attempts} for row in rows if row.status == 'publishing'],
-            }), flush=True)
-    finally:
-        await engine.dispose()
-
-
-if __name__ == '__main__':
-    asyncio.run(main())
+ engine,sessions=create_engine_and_session(get_settings().database_url)
+ try:
+  async with sessions() as s:
+   ids=[35385978, 44501955, 49824022, 73274603, 84731829, 87437886, 111006590, 112345466, 113326948, 113760440, 114767373, 115221841, 115356796, 115470791, 115645446, 115726927, 116908254, 116956058, 116992102, 117050212, 117238045, 117327025, 117426667, 118214994, 118570382, 118693203, 118699581, 118792258, 118802347, 118833425, 118842835, 118866024, 118910536, 118911376, 118918983, 118925958, 118930833, 118942773, 118949508, 118960893, 118962990, 118983620, 119004426, 119004693, 119015297, 119016652, 119016702, 119076840, 119085832, 119089780, 119098411, 119103231, 119103252, 119103345, 119103349, 119110243, 119117313, 119125187]
+   rows=(await s.scalars(select(Apartment).where(Apartment.lalafo_id.in_(ids)))).all()
+   for a in rows:
+    if is_excluded_agency(a) or not a.phone or a.phone_source_version!=PHONE_SOURCE_VERSION or not a.active or a.availability_status=='unavailable' or a.rooms!='1' or not 25000<=a.price<=45000:continue
+    print('CANDIDATE='+json.dumps({'id':a.lalafo_id,'url':a.source_url,'price':a.price,'district':a.district,'photos':a.photo_urls,'published':a.publication_status,'seen':a.last_seen_at.isoformat() if a.last_seen_at else None}),flush=True)
+ finally:await engine.dispose()
+if __name__=='__main__':asyncio.run(main())
