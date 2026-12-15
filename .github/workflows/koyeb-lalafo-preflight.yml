@@ -27,6 +27,12 @@ jobs:
               try:
                   with urllib.request.urlopen(req,timeout=20) as r:
                       data=json.load(r)
-                      print('SERVICES',json.dumps([{'name':x['service'].get('name'),'type':x['service'].get('type'),'suspended':x['service'].get('suspended')} for x in data]))
+                      for x in data:
+                          service=x['service']; sid=service['id']
+                          req2=urllib.request.Request('https://api.render.com/v1/services/'+sid+'/env-vars',headers={'Authorization':'Bearer '+os.environ['RENDER_API_KEY']})
+                          try:
+                              with urllib.request.urlopen(req2,timeout=20) as z: names=[item['envVar']['key'] for item in json.load(z)]
+                          except Exception: names=[]
+                          print('SERVICE_ENV',json.dumps({'name':service.get('name'),'id':sid,'url':service.get('serviceDetails',{}).get('url'),'repo':service.get('repo'),'keys':names}))
               except Exception as e:print('RENDER_ERROR',type(e).__name__)
           PY
