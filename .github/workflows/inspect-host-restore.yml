@@ -1,0 +1,26 @@
+name: Inspect Rentify hosting
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    env:
+      KOYEB_TOKEN: ${{ secrets.KOYEB_API_TOKEN }}
+      KOYEB_KEY: ${{ secrets.KOYEB_API_KEY }}
+    steps:
+      - name: Check service state
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request,urllib.error
+          token=os.environ.get('KOYEB_TOKEN') or os.environ.get('KOYEB_KEY')
+          if not token:
+              print('HOSTING_CREDENTIALS_MISSING')
+              raise SystemExit(0)
+          req=urllib.request.Request('https://app.koyeb.com/v1/services/e780c43d-3f5a-4b79-a025-22ab44ea6926',headers={'Authorization':'Bearer '+token})
+          try:
+              with urllib.request.urlopen(req,timeout=20) as r:
+                  d=json.load(r).get('service',{})
+                  print('HOSTING_SERVICE',json.dumps({k:d.get(k) for k in ('id','name','status','status_message','latest_deployment_id','app_id')}))
+          except urllib.error.HTTPError as e:print('HOSTING_HTTP',e.code)
+          PY
