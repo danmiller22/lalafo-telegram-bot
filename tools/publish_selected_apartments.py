@@ -535,7 +535,15 @@ async def run() -> int:
             managed = managed_by_source_id.get(item.lalafo_id)
             try:
                 if managed is None:
-                    ad = await client.detail(item.url)
+                    from app.lalafo.public_feed import PublicFeed, parsed_public_ad
+                    try:
+                        async with PublicFeed(proxy_urls=settings.lalafo_proxy_url) as live_feed:
+                            live = await live_feed.detail(item.lalafo_id)
+                            ad = parsed_public_ad(live)
+                    except Exception as live_error:
+                        raise ValueError("Live listing or contact unavailable") from live_error
+                    if not ad.phone:
+                        raise ValueError("Live contact unavailable")
                     correction = SELECTED_CARD_CORRECTIONS.get(item.lalafo_id)
                     if correction is not None:
                         ad = ad.model_copy(
@@ -587,22 +595,9 @@ async def run() -> int:
                     )
                     failures += 1
                     continue
-                # If Lalafo temporarily hides a phone or blocks the detail
-                # route, an already verified database copy remains usable.
-                apartment = await apartments.get_by_lalafo(item.lalafo_id)
-                if apartment is None or not apartment.active or not apartment.phone:
-                    logger.error(
-                        "Selected apartment id=%s is unavailable: %s",
-                        item.lalafo_id,
-                        type(exc).__name__,
-                    )
-                    failures += 1
-                    continue
-                logger.warning(
-                    "Using verified database copy for selected id=%s after %s",
-                    item.lalafo_id,
-                    type(exc).__name__,
-                )
+                logger.error("Selected original id=%s cannot be verified: %s", item.lalafo_id, type(exc).__name__)
+                failures += 1
+                continue
 
             assert apartment is not None
             if ad is None:
