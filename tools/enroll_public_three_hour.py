@@ -10,7 +10,7 @@ from app.payments.repository import ApartmentRepository
 from app.promotions import THREE_HOUR_REPEAT_PREFIX, register_requested
 from scripts.publish_inventory import _valid
 
-SOURCE_IDS = (118637604, 118551155, 116876840)
+SOURCE_IDS = (116860070, 48783779, 114595023, 118859955)
 
 
 async def main():
