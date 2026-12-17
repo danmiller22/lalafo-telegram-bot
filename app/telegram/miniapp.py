@@ -141,6 +141,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     .support-panel h2 {{ font-size: 17px; margin: 0 0 10px; }}
     .support-panel summary {{ cursor: pointer; padding: 9px 0; font-weight: 600; }}
     .support-panel p {{ white-space: pre-wrap; line-height: 1.45; }}
+    #support-operator, #support-operator:visited {{ display: inline-block; padding: 10px 14px; border-radius: 10px; background: #153735; color: #fff; text-decoration: none; }}
     .hidden {{ display: none !important; }}
   </style>
 </head>
