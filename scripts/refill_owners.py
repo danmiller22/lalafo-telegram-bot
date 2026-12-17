@@ -85,7 +85,7 @@ async def main():
         settings = get_settings()
         engine, sessions = create_engine_and_session(settings.database_url)
         try:
-            async with PublicFeed() as source:
+            async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
                 await collect(source, sessions, settings, stats)
                 stats["complete"] = True
         finally:

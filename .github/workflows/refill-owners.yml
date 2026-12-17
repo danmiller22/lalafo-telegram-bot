@@ -20,4 +20,5 @@ jobs:
       - name: Collect verified owner listings without sending messages
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          LALAFO_PROXY_URL: ${{ secrets.LALAFO_PROXY_URL }}
         run: python -m scripts.refill_owners

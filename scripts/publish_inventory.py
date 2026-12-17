@@ -200,7 +200,7 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
             from app.lalafo.public_feed import PublicFeed, parsed_public_ad
             try:
                 async with asyncio.timeout(PUBLIC_DETAIL_REFRESH_SECONDS):
-                    async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=bool(settings.lalafo_proxy_url)) as source:
+                    async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
                         payload = await source.detail(apartment.lalafo_id)
                         ad = parsed_public_ad(payload)
                 await apartments.set_availability(apartment.id, status="active",

@@ -150,7 +150,7 @@ async def refill(runtime, *, central_only=False):
             seen=set(known)
             accepted=ListingIndex([])
             semaphore=asyncio.Semaphore(3)
-            async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=bool(settings.lalafo_proxy_url)) as source:
+            async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
                 async def read(raw):
                     nonlocal details, detail_errors
                     if raw.get('status_id')!=2 or raw.get('hide_phone'):return None
