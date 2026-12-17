@@ -55,11 +55,11 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   await weekly.node('pay-now').onclick();
   assert.deepEqual(weekly.opened, ['https://qr.finik.kg/week-499']);
   assert.equal(weekly.node('intro').textContent, '7 дней · 499 сом');
-  assert.equal(weekly.node('pay-lifetime').hidden, true);
+  assert.equal(weekly.node('pay-weekly').hidden, true);
   const unavailable = setup(null, () => Promise.resolve({ok: false, status: 404,
     json: async () => ({detail: 'Квартира больше недоступна.'})}));
   await new Promise(setImmediate);
-  assert.equal(unavailable.node('pay-lifetime').hidden, true);
+  assert.equal(unavailable.node('pay-weekly').hidden, true);
   assert.equal(unavailable.node('other-apartments').hidden, false);
   await unavailable.node('pay-now').onclick();
   assert.deepEqual(unavailable.opened, []);
@@ -83,7 +83,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
     await new Promise(setImmediate);
   }
   assert.equal(lateCalls, 0);
-  assert.equal(late.node('pay-lifetime').disabled, false);
+  assert.equal(late.node('pay-weekly').disabled, false);
   late.context.window.Telegram = {WebApp: {
     initData: 'start_param=late-token', initDataUnsafe: {start_param: 'late-token'},
     ready() {}, expand() {}, openLink(url) { late.opened.push(url); },
@@ -92,7 +92,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   late.node('telegram-sdk').listeners.load();
   await new Promise(setImmediate);
   assert.equal(lateCalls, 1);
-  assert.equal(late.node('pay-lifetime').disabled, false);
+  assert.equal(late.node('pay-weekly').disabled, false);
   assert.equal(late.node('status').hidden, true);
 
   let embeddedBody;
@@ -102,7 +102,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   }, false, {location: {search: '?tgWebAppData=' + encodeURIComponent('start_param=embedded-token&auth_date=1700000000'), hash: ''}});
   await new Promise(setImmediate);
   assert.equal(embeddedBody.start_param, 'embedded-token');
-  assert.equal(embedded.node('pay-lifetime').disabled, false);
+  assert.equal(embedded.node('pay-weekly').disabled, false);
 
   // Finik may have a persisted checkout even if the start response was lost.
   // Recover its status and allow the claim without awaiting the old rejection.
@@ -121,7 +121,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   });
   await new Promise(setImmediate);
   await recovery.node('pay-now').onclick();
-  assert.equal(recovery.node('pay-lifetime').disabled, false);
+  assert.equal(recovery.node('pay-weekly').disabled, false);
   assert.equal(recovery.timers.size, 1, 'An ambiguous start must resume status polling');
   const [recoveryId, recoveryPoll] = [...recovery.timers.entries()][0];
   recovery.timers.delete(recoveryId);
@@ -146,7 +146,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   requestTimeout();
   await hungStart;
   assert.equal(aborted, true);
-  assert.equal(hanging.node('pay-lifetime').disabled, false);
+  assert.equal(hanging.node('pay-weekly').disabled, false);
   assert.match(hanging.node('status').textContent, /Попробуйте ещё раз/);
 
   // Paint the tariff before either Telegram initialization or a slow DB response.
@@ -154,8 +154,8 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   const slow = setup(null, path => path.endsWith('/session') ? new Promise(resolve => { finishSession = resolve; }) : Promise.resolve(response({status: 'awaiting_receipt', plan: 'weekly_7d'})));
   assert.equal(slow.node('tariff-description').hidden, false);
   assert.equal(slow.node('agreement-caption').hidden, false);
-  assert.equal(slow.node('pay-lifetime').hidden, false);
-  assert.equal(slow.node('pay-lifetime').disabled, false);
+  assert.equal(slow.node('pay-weekly').hidden, false);
+  assert.equal(slow.node('pay-weekly').disabled, false);
   assert.equal(slow.node('phone').hidden, true);
   await slow.node('pay-now').onclick();
   assert.deepEqual(slow.opened, ['https://example.com/week']);
@@ -163,12 +163,12 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
   finishSession(response({status: 'approved', phone: '+996555000000', apartment: {}}));
   await new Promise(setImmediate);
   assert.equal(slow.node('tariff-description').hidden, true);
-  assert.equal(slow.node('pay-lifetime').hidden, true);
+  assert.equal(slow.node('pay-weekly').hidden, true);
   assert.equal(slow.node('phone').hidden, false);
 
   const failed = setup(null, () => Promise.reject(new Error('Service unavailable')));
   await new Promise(setImmediate);
-  assert.equal(failed.node('pay-lifetime').disabled, false);
+  assert.equal(failed.node('pay-weekly').disabled, false);
   assert.equal(failed.node('phone').hidden, true);
   assert.equal(failed.node('status').textContent, 'Service unavailable');
   await failed.node('pay-now').onclick();
@@ -212,7 +212,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
     return Promise.resolve(response({status: 'pending', plan: 'weekly_7d'}));
   });
   await new Promise(setImmediate);
-  assert.equal(race.node('pay-lifetime').hidden, false);
+  assert.equal(race.node('pay-weekly').hidden, false);
   assert.equal(race.node('tariff-description').hidden, false);
   assert.equal(race.node('access').hidden, true);
   assert.equal(race.node('reopen-payment').hidden, true);
@@ -253,7 +253,7 @@ function setup(initial, fetchOverride, dynamic = false, overrides = {}) {
     return Promise.resolve(response({status: 'unpaid'}));
   }, true);
   await new Promise(setImmediate);
-  assert.equal(warm.node('pay-lifetime').disabled, false);
+  assert.equal(warm.node('pay-weekly').disabled, false);
   const opening = warm.node('pay-now').onclick();
   // The checkout request is persisted before Telegram opens Finik.
   assert.deepEqual(warm.opened, []);

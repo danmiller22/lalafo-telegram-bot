@@ -12,11 +12,11 @@ import httpx
 from sqlalchemy import case, func, select, text, update
 
 from app.models import PaymentRequest, WantedAd, WantedPayment, XPayAttempt
-from app.payment_plans import THREE_DAY_PLAN, OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
+from app.payment_plans import THREE_DAY_PLAN, OFFERED_CONTACT_PLANS, RECOVERABLE_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
 from app.payments.repository import PaymentRepository
 
 UTC = timezone.utc
-CONTACT_SERVICE = ('Бессрочный доступ Rentify', 'Оплата доступа Rentify навсегда')
+CONTACT_SERVICE = ('Доступ к контактам Rentify', 'Оплата доступа Rentify')
 WANTED_SERVICE = ('Заявка на поиск жилья Rentify', 'Оплата заявки на поиск Rentify')
 
 
@@ -175,7 +175,7 @@ async def _create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=
                 await session.execute(text('SELECT pg_advisory_xact_lock(:namespace, :user_id)'),
                     {'namespace': 1481654617, 'user_id': int(payer_id) % 2147483647})
             request = await session.scalar(select(PaymentRequest).where(PaymentRequest.id == request_id).with_for_update())
-            if request is None or request.plan not in OFFERED_CONTACT_PLANS or request.status == 'approved':
+            if request is None or request.plan not in RECOVERABLE_CONTACT_PLANS or request.status == 'approved':
                 raise XPayError('Payment request unavailable')
             if expected_plan is not None and request.plan != expected_plan:
                 raise XPayError('Checkout tariff changed; refresh the selected tariff')

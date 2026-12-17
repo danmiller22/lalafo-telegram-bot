@@ -78,12 +78,12 @@ const tick = () => new Promise(setImmediate);
     return Promise.resolve(response({status: 'unpaid'}));
   });
   await tick();
-  switching.node('pay-lifetime').onclick();
+  switching.node('pay-three-day').onclick();
   await tick(); await tick();
   await switching.node('pay-now').onclick();
   assert.equal(order.filter(x => x.startsWith("session")).length, 1);
   assert.deepEqual(order.filter(x => !x.startsWith('session')),
-    ['prepare:weekly_7d', 'discard:weekly_7d', 'prepare:lifetime', 'start:lifetime']);
-  assert.deepEqual(switching.opened, [url('lifetime')]);
+    ['prepare:weekly_7d', 'discard:weekly_7d', 'prepare:three_days', 'start:three_days']);
+  assert.deepEqual(switching.opened, [url('three_days')]);
   console.log('Mini App prefetch regression checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

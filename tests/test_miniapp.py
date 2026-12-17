@@ -69,7 +69,7 @@ def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     assert "/miniapp/api/session" in html
     assert "/miniapp/api/start" in html
     assert "Выберите тариф" in html
-    assert ">Навсегда<" in html
+    assert ">Навсегда<" not in html
     assert "На 7 дней · Популярный" in html
     assert ">На 3 дня<" in html
     assert ">299 сом</span>" in html
@@ -78,7 +78,7 @@ def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     assert 'id="pay-now"' in html
     assert ">Оплатить 499 сом</button>" in html
     assert "500 сом" not in html and "699" not in html
-    assert ">999 сом</span>" in html
+    assert ">999 сом</span>" not in html
     assert "Без ограничения срока" not in html
     assert "Доступ навсегда" not in html
     assert "Месячный доступ" not in html
@@ -112,7 +112,7 @@ def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     assert "искусственного интеллекта" in html
     assert "Риелторы и другие лица могут выдавать себя за хозяев" in html
     first_screen = html.split('id="tariff-description"', 1)[1].split('id="checkout"', 1)[0]
-    assert first_screen.count("<button") == 5
+    assert first_screen.count("<button") == 4
     assert 'id="pay-personal"' not in html
     assert 'Под вас' not in html
     assert '499 сом' in html
@@ -120,7 +120,9 @@ def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     assert 'id="pay-forever"' not in html
     assert 'id="back"' in html
     assert 'const canPay = !approved && !waiting && !apartmentUnavailable' in html
-    assert 'show("pay-lifetime", canPay)' in html
+    assert 'id="pay-lifetime"' not in html
+    assert "Техподдержка и частые вопросы" in html
+    assert 'id="support-operator"' in html
     assert "Открываю Finik" not in html
     assert "Создаём защищённую ссылку" not in html
     assert 'id="terms"' not in html

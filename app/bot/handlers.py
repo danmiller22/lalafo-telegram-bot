@@ -25,6 +25,8 @@ from app.payments.repository import PaymentRepository
 from app.payment_plans import (
     LIFETIME_PLAN,
     LIFETIME_PRICE,
+    THREE_DAY_PRICE,
+    THREE_DAY_PLAN,
     WEEKLY_PLAN,
     WEEK_PRICE,
     plan_label,
@@ -57,7 +59,7 @@ def _payment_details(plan: str | None, settings: Settings, *, signer: TokenSigne
     if not url and signer is not None and apartment_id is not None:
         token = signer.sign_start_id("miniapp-apartment", apartment_id)
         url = f"https://t.me/{settings.telegram_bot_username.lstrip('@')}/access?startapp={token}"
-    return url, plan_price(plan if plan in (WEEKLY_PLAN, LIFETIME_PLAN) else WEEKLY_PLAN)
+    return url, plan_price(plan if plan in (THREE_DAY_PLAN, WEEKLY_PLAN) else WEEKLY_PLAN)
 
 
 def _start_payload(message: Message) -> str:
@@ -185,10 +187,10 @@ async def start_handler(
             text = (
                 "💳 Откройте оплату повторно.\n\n"
                 f"{apartment_text}\n\n"
-                f"7 дней — {WEEK_PRICE} сом. Бессрочно — {LIFETIME_PRICE} сом."
+                f"3 дня — {THREE_DAY_PRICE} сом, 7 дней — {WEEK_PRICE} сом."
             )
         else:
-            text = f"Доступ к контактам: 7 дней — {WEEK_PRICE} сом, бессрочно — {LIFETIME_PRICE} сом."
+            text = f"Доступ к контактам: 3 дня — {THREE_DAY_PRICE} сом, 7 дней — {WEEK_PRICE} сом."
         reply_markup = private_payment_keyboard(
             apartment_id, signer=signer,
             payment_url=settings.weekly_finik_payment_url,
@@ -209,11 +211,14 @@ async def plan_handler(
     terms_consents: TermsConsentRepository | None = None,
 ) -> None:
     parts = (callback.data or "").split(":", 2)
-    if len(parts) != 3 or parts[1] not in {"w", "l"}:
+    if len(parts) != 3 or parts[1] not in {"w", "l", "t"}:
         await callback.answer("Недействительная кнопка.", show_alert=True)
         return
-    plan = WEEKLY_PLAN if parts[1] == "w" else LIFETIME_PLAN
-    purpose = "plan-week" if plan == WEEKLY_PLAN else "plan-lifetime"
+    if parts[1] == "l":
+        await callback.answer("Этот тариф больше не доступен. Откройте оплату и выберите тариф.", show_alert=True)
+        return
+    plan = THREE_DAY_PLAN if parts[1] == "t" else WEEKLY_PLAN
+    purpose = "plan-three-day" if plan == THREE_DAY_PLAN else "plan-week"
     payment_url, price = _payment_details(plan, settings)
     apartment_id = signer.verify_id(purpose, parts[2])
     if apartment_id is None:

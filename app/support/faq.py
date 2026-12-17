@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE, WANTED_SEARCH_PRICE
+from app.payment_plans import THREE_DAY_PRICE, WEEK_PRICE, WANTED_SEARCH_PRICE
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,13 +44,13 @@ FAQ_ITEMS = (
             "оплата",
         ),
         answer=(
-            f"💳 Доступ к контактам на 7 дней — {WEEK_PRICE} сом. Бессрочно — {LIFETIME_PRICE} сом.\n\n"
+            f"💳 Доступ к контактам на 3 дня — {THREE_DAY_PRICE} сом, на 7 дней — {WEEK_PRICE} сом.\n\n"
             "Ранее оплаченный бессрочный доступ сохраняется.\n\n"
-            "Нажмите «Номер», выберите тариф "
+            "Нажмите «Получить номер», выберите тариф "
             "и оплатите по открывшейся ссылке. Оплата предоставляет доступ к "
             "контактам объявлений, а не гарантию аренды или актуальности квартиры. "
             "После оплаты XPAY подтвердит её автоматически, и карточка с номером "
-            "откроется без ручной проверки. Срок доступа зависит от выбранного тарифа: 7 дней или бессрочно."
+            "откроется без ручной проверки. Срок доступа зависит от выбранного тарифа: 3 или 7 дней."
         ),
     ),
     FAQItem(

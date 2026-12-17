@@ -16,7 +16,7 @@ from tests.helpers import make_ad
 
 def test_strict_feed_policy():
     assert REPOST_AFTER_HOURS == 48
-    assert MAX_PUBLICATIONS_PER_DAY == 100
+    assert MAX_PUBLICATIONS_PER_DAY == 120
     settings=Settings()
     assert _valid(make_ad(),settings)[0]
     for changes in [dict(lalafo_id=115809037),dict(source_title='тел 0 (700) 014-496'),
@@ -141,7 +141,7 @@ def test_one_hundred_slots_fit_the_window_and_regular_interval():
     slots=randomized_period_times(start,count=100,rng=random.Random(1))
     assert 10<=PUBLICATION_SPACING_MINUTES<=15
     assert all(publication_window_open(at) for at in slots)
-    assert all((b-a).total_seconds()==12.6*60 for a,b in zip(slots,slots[1:]))
+    assert all((b-a).total_seconds()==10.5*60 for a,b in zip(slots,slots[1:]))
 
 @pytest.mark.asyncio
 async def test_hosted_feed_fills_queue_without_external_ingest(repositories,monkeypatch):

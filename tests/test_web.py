@@ -147,9 +147,9 @@ async def test_health_and_authentication() -> None:
         assert data["xpay_auto_payment"] == "disabled"
         assert data["payment_access_mode"] == "manual"
         assert data["contact_tariff"] == {"plan":"weekly_7d","price":499,"expires":True,"days":7,"storage":"persistent_ledger"}
-        assert data["lifetime_tariff"]["price"] == 999
+        assert data["lifetime_tariff"] is None
         policy = data["publication_policy"]
-        assert policy["daily_target"] == 100 and policy["spacing_minutes"] == 10
+        assert policy["daily_target"] == 120 and policy["spacing_minutes"] == 10
         assert policy["central_batch_interval_hours"] == 2
         assert (policy["start"],policy["end"],policy["timezone"]) == ("05:00","02:00","Asia/Bishkek")
         assert policy["allowed_sources"] == ["lalafo.kg", "t.me"]
@@ -749,7 +749,7 @@ async def test_miniapp_starts_a_checkout_bound_to_the_selected_apartment(
     assert response.status_code == 200
     assert response.json()["payment_url"] == "https://qr.finik.kg/request-73"
     assert response.json()["automatic_payment"] is True
-    assert response.json()["lifetime_available"] is True
+    assert response.json()["lifetime_available"] is False
     assert response.json()["monthly_available"] is False
     service.begin_payment.assert_awaited_once_with(
         user_id=778899,
@@ -1277,7 +1277,7 @@ async def test_switching_tariff_discards_only_unopened_checkout_before_submit(mo
     async def begin_payment(**kwargs):
         order.append(("submit", kwargs["plan"]))
         return SimpleNamespace(request=SimpleNamespace(
-            id=1, status="awaiting_receipt", plan=LIFETIME_PLAN,
+            id=1, status="awaiting_receipt", plan="three_days",
         ))
 
     monkeypatch.setattr(xpay, "discard_unopened_checkout", discard)
@@ -1294,9 +1294,9 @@ async def test_switching_tariff_discards_only_unopened_checkout_before_submit(mo
         "terms_consents": SimpleNamespace(accept=AsyncMock()),
     })
     result = await web._start_miniapp_checkout(
-        web.MiniAppRequest(init_data="test", start_param="test", plan=LIFETIME_PLAN),
+        web.MiniAppRequest(init_data="test", start_param="test", plan="three_days"),
         BackgroundTasks(),
         (settings, runtime, SimpleNamespace(id=7, username=None, first_name=None), 42),
     )
-    assert order == [("discard", WEEKLY_PLAN), ("submit", LIFETIME_PLAN)]
+    assert order == [("discard", WEEKLY_PLAN), ("submit", "three_days")]
     assert result["payment_url"] == "https://pay.xpay.kg/test"

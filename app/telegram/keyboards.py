@@ -6,7 +6,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.security import TokenSigner
 from app.telegram.ad_links import MINI_APP_SHORT_NAME, ad_mini_app_url
-from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE
+from app.payment_plans import THREE_DAY_PRICE, WEEK_PRICE
 
 
 APARTMENT_KEYBOARD_VERSION = 27
@@ -152,8 +152,8 @@ def private_payment_keyboard(
         callback_data=f"plan:w:{signer.sign_id('plan-week', apartment_id)}",
     )]]
     rows.append([InlineKeyboardButton(
-        text=f"Бессрочный доступ — {LIFETIME_PRICE} сом",
-        callback_data=f"plan:l:{signer.sign_id('plan-lifetime', apartment_id)}",
+        text=f"Доступ на 3 дня — {THREE_DAY_PRICE} сом",
+        callback_data=f"plan:t:{signer.sign_id('plan-three-day', apartment_id)}",
     )])
     rows.append(
         [

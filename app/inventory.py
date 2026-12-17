@@ -39,7 +39,7 @@ def _room_mix_score(room: str | None, counts: dict[str, int]) -> tuple[int, int]
 
 REALTOR_STOCK_RESERVE_SHARE = 0.0
 MIN_PUBLICATIONS_PER_DAY = 100
-MAX_PUBLICATIONS_PER_DAY = 100
+MAX_PUBLICATIONS_PER_DAY = 120
 # The daily target is chosen once per Bishkek date, then split across the two
 # discovery periods so retries cannot increase the day's publication volume.
 # Realtors may fill missing whole-apartment supply after ordinary authors.

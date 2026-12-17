@@ -101,7 +101,7 @@ def test_callback_data_is_short_and_contains_no_phone():
 
     assert [row[0].text for row in private_payment.inline_keyboard] == [
         "Доступ на 7 дней — 499 сом",
-        "Бессрочный доступ — 999 сом",
+        "Доступ на 3 дня — 299 сом",
         "🔒 Политика конфиденциальности",
     ]
     assert private_payment.inline_keyboard[2][0].url.endswith("?start=privacy")

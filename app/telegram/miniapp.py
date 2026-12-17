@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl
 
 from app.payment_plans import LIFETIME_PRICE, WEEK_PRICE, THREE_DAY_PRICE
 from app.terms import TERMS_TEXT
+from app.support.faq import FAQ_ITEMS
 from app.telegram.ad_links import AD_START_PARAMS
 
 
@@ -63,9 +64,11 @@ def verify_telegram_init_data(
         return None
 
 
-def mini_app_html(*, title: str = "Получить доступ", payment_urls: dict[str, str] | None = None, prefetch_checkout: bool = False) -> str:
+def mini_app_html(*, title: str = "Получить доступ", payment_urls: dict[str, str] | None = None, prefetch_checkout: bool = False, support_url: str = "https://t.me/arenda312bot?start=support") -> str:
     safe_title = escape(title)
     safe_terms = escape(TERMS_TEXT)
+    safe_support_url = escape(support_url, quote=True)
+    faq_html = "".join(f"<details><summary>{escape(item.button)}</summary><p>{escape(item.answer)}</p></details>" for item in FAQ_ITEMS)
     # Script-safe JSON: configured public checkout URLs are not credentials.
     checkout_json = json.dumps(payment_urls or {}, ensure_ascii=True).replace("<", "\\u003c")
     prefetch_json = "true" if prefetch_checkout else "false"
@@ -131,6 +134,9 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
     .access-benefits {{ margin: 14px 0; padding-left: 4px; color: #465672; text-align: left; font-size: 14px; line-height: 1.5; }}
     .access-benefits p {{ margin: 6px 0; }}
+    .support-faq {{ margin: 16px 0; text-align: left; }}
+    .support-faq summary {{ cursor: pointer; padding: 9px 0; font-weight: 600; }}
+    .support-faq p {{ white-space: pre-wrap; line-height: 1.45; }}
     .hidden {{ display: none !important; }}
   </style>
 </head>
@@ -155,17 +161,15 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       <span class="plan-heading">На 7 дней · Популярный</span>
       <span class="plan-price">{WEEK_PRICE} сом</span>
     </button>
-    <button id="pay-lifetime" class="tariff-button" aria-pressed="false"{'' if payment_urls else ' disabled'}>
-      <span class="plan-marker" aria-hidden="true"></span>
-      <span class="plan-heading">Навсегда</span>
-      <span class="plan-price">{LIFETIME_PRICE} сом</span>
-    </button>
   </div>
   <section id="access-benefits" class="access-benefits" aria-label="Условия доступа">
     <p>{THREE_DAY_PRICE} сом - все контакты на 3 дня</p>
     <p>{WEEK_PRICE} сом - все контакты на 7 дней</p>
-    <p>{LIFETIME_PRICE} сом - все контакты навсегда</p>
   </section>
+  <details class="support-faq"><summary>🛟 Техподдержка и частые вопросы</summary>
+    {faq_html}
+    <a id="support-operator" href="{safe_support_url}" target="_blank" rel="noopener">Написать оператору</a>
+  </details>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
   <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплатить {WEEK_PRICE} сом</button>
   <p id="agreement-caption" class="agreement-caption"><input id="agreement-check" type="checkbox" checked aria-label="Согласие с пользовательским договором"> Оплачивая доступ, вы соглашаетесь с <a id="terms-link" class="terms-link" href="#agreement">пользовательским договором</a>.</p>
@@ -199,7 +203,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   let apartmentUnavailable = false;
   let sessionReady = false;
   let sessionLoading = false;
-  const offeredPlans = ["three_days", "weekly_7d", "lifetime"];
+  const offeredPlans = ["three_days", "weekly_7d"];
   let selectedPlan = "weekly_7d";
   let lastSession = null;
   let tariffsView = false;
@@ -325,7 +329,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     show("access-benefits", canPay);
     show("checkout", waiting);
     show("agreement-caption", !approved && !apartmentUnavailable);
-    show("pay-lifetime", canPay);
     show("pay-weekly", canPay);
     show("pay-three-day", canPay);
     show("personal-setup", approved && data.plan === "personal");
@@ -394,7 +397,6 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
       if (prefetchCheckout) prepareCheckout(selectedPlan, true);
       render(await api("/miniapp/api/session", {{check_payment: true}}));
       sessionReady = true;
-      el("pay-lifetime").disabled = false;
       el("pay-weekly").disabled = false;
       el("pay-three-day").disabled = false;
       el("pay-now").disabled = false;
@@ -545,8 +547,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
   }};
   function updatePlanSelection() {{
-    el("pay-now").textContent = selectedPlan === "lifetime" ? "Оплатить {LIFETIME_PRICE} сом" : selectedPlan === "three_days" ? "Оплатить {THREE_DAY_PRICE} сом" : "Оплатить {WEEK_PRICE} сом";
-    el("pay-lifetime").setAttribute("aria-pressed", String(selectedPlan === "lifetime"));
+    el("pay-now").textContent = selectedPlan === "three_days" ? "Оплатить {THREE_DAY_PRICE} сом" : "Оплатить {WEEK_PRICE} сом";
     el("pay-three-day").setAttribute("aria-pressed", String(selectedPlan === "three_days"));
     el("pay-weekly").setAttribute("aria-pressed", String(selectedPlan === "weekly_7d"));
   }}
@@ -580,7 +581,10 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   }}
   el("pay-three-day").onclick = () => selectPlan("three_days");
   el("pay-weekly").onclick = () => selectPlan("weekly_7d");
-  el("pay-lifetime").onclick = () => selectPlan("lifetime");
+  el("support-operator").onclick = event => {{
+    const current = telegramContext();
+    if (current && current.openTelegramLink) {{ event.preventDefault(); current.openTelegramLink(el("support-operator").href); }}
+  }};
   el("retry-session").onclick = load;
   el("pay-now").onclick = () => {{
     if (!el("agreement-check").checked) {{

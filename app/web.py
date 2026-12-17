@@ -1464,7 +1464,7 @@ async def health() -> JSONResponse:
             "listing_validity_days": MAX_LISTING_AGE_DAYS,
             "payment_receipt_required": False,
             "contact_tariff": {"plan": WEEKLY_PLAN, "price": WEEK_PRICE, "expires": True, "days": 7, "storage": "persistent_ledger"},
-            "lifetime_tariff": {"plan": LIFETIME_PLAN, "price": LIFETIME_PRICE, "expires": False},
+            "lifetime_tariff": None,
             "payment_review": "ready" if settings.admin_user_id > 0 else "admin_missing",
             "telegram_setup": (
                 dict(_bot_setup_state) if settings.run_bot else "disabled"
@@ -1677,6 +1677,7 @@ async def telegram_mini_app() -> HTMLResponse:
     return HTMLResponse(
         mini_app_html(
             payment_urls=payment_urls,
+            support_url=f"https://t.me/{settings.telegram_bot_username.lstrip(chr(64))}?start=support",
             prefetch_checkout=bool(settings.xpay_auto_enabled and settings.miniapp_prefetch_checkout),
         ),
         headers={
@@ -1725,7 +1726,7 @@ async def miniapp_session(payload: MiniAppRequest, background_tasks: BackgroundT
     response["automatic_payment"] = bool(
         getattr(settings, "xpay_auto_enabled", False)
     )
-    response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
+    response["lifetime_available"] = False
     response["monthly_available"] = False
     bot_url = f"https://t.me/{settings.telegram_bot_username.lstrip('@')}"
     response["privacy_url"] = f"{bot_url}?start=privacy"
@@ -1814,7 +1815,7 @@ async def miniapp_consent(payload: MiniAppRequest) -> dict[str, Any]:
     await runtime.workflow_data["terms_consents"].accept(user.id)
     result = await _miniapp_contact_status(runtime, user.id, apartment_id, payload.plan)
     response = _miniapp_result_payload(result)
-    response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
+    response["lifetime_available"] = False
     response["monthly_available"] = False
     response["terms_accepted"] = True
     response["terms_text"] = TERMS_TEXT
@@ -2004,7 +2005,7 @@ async def _start_miniapp_checkout(payload, background_tasks, context):
     response["payment_url"] = payment_url
     response["price"] = plan_price(response.get("plan") or plan)
     response["automatic_payment"] = _uses_xpay_checkout(settings, plan)
-    response["lifetime_available"] = bool(getattr(settings, "xpay_auto_enabled", False))
+    response["lifetime_available"] = False
     response["monthly_available"] = False
     background_tasks.add_task(
         _record_payment_funnel_safely,
