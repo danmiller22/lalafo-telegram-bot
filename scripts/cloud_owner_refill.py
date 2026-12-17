@@ -63,6 +63,7 @@ async def submit(body):
     subprocess.run(["gh", "workflow", "run", "refill-owners.yml", "--repo", REPO, "--ref", "main",
                     "-f", "batch_digest=" + digest], check=True, stdout=subprocess.DEVNULL)
     async with httpx.AsyncClient(timeout=180) as client:
+        await asyncio.sleep(25)
         for _ in range(36):
             await asyncio.sleep(6)
             response = await client.post(DESTINATION, content=body, headers={"Content-Type":"application/json"})

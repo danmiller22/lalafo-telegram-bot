@@ -45,3 +45,20 @@ async def test_single_use_owner_batch(repositories):
     result = await store(apartments, body)
     assert result["new_owner_listings"] == result["new_queued"] == result["eligible"] == 1
     assert (await store(apartments, body))["new_owner_listings"] == 0
+
+
+@pytest.mark.asyncio
+async def test_cloud_pass_can_cover_unavailable_hosted_lalafo_but_not_telegram(repositories):
+    from datetime import datetime, timezone, timedelta
+    from app.inventory import owner_sources_ready
+    from app.rental_feed import finish_cycle
+    _, _, sessions = repositories
+    now = datetime.now(timezone.utc)
+    await finish_cycle(sessions, "primary_feed", {}, error="ConnectTimeout")
+    await finish_cycle(sessions, "cloud_owner_feed", {"complete": True})
+    async with sessions() as session:
+        assert not await owner_sources_ready(session, now)
+    await finish_cycle(sessions, "telegram_feed", {"owner_sweep_complete": True})
+    async with sessions() as session:
+        assert await owner_sources_ready(session, now)
+        assert not await owner_sources_ready(session, now + timedelta(hours=6))

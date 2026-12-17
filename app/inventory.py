@@ -478,15 +478,20 @@ async def _balanced_stock(session: AsyncSession, statement) -> list[Apartment]:
 
 async def owner_sources_ready(session, now):
     """Only a recent, complete collection from both feeds permits backfill."""
-    for key in ("primary_feed", "telegram_feed"):
+    async def ready(key, max_age):
         state = await session.get(RentalFeedState, key)
         value = state.value if state else {}
-        if value.get("state") != "waiting" or not value.get("owner_sweep_complete"):
-            return False
         completed = value.get("last_success_at")
-        if not completed or as_utc(datetime.fromisoformat(completed)) < now - timedelta(minutes=30):
-            return False
-    return True
+        complete = value.get("complete" if key == "cloud_owner_feed" else "owner_sweep_complete")
+        return bool(value.get("state") == "waiting" and complete
+                    and completed and as_utc(datetime.fromisoformat(completed)) >= now - max_age)
+
+    if not await ready("telegram_feed", timedelta(minutes=30)):
+        return False
+    # Either complete citywide scan covers the same eight Lalafo partitions.
+    return (await ready("primary_feed", timedelta(minutes=30))
+            or await ready("cloud_owner_feed", timedelta(hours=5)))
+
 
 
 class InventoryRepository:
