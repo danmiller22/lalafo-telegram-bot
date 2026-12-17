@@ -200,7 +200,7 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
             from app.lalafo.public_feed import PublicFeed, parsed_public_ad
             try:
                 async with asyncio.timeout(PUBLIC_DETAIL_REFRESH_SECONDS):
-                    async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
+                    async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=bool(settings.lalafo_proxy_url)) as source:
                         payload = await source.detail(apartment.lalafo_id)
                         ad = parsed_public_ad(payload)
                 await apartments.set_availability(apartment.id, status="active",
@@ -227,6 +227,10 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
                 return None
 
     assert ad is not None
+    if not is_requested and stored.seller_type == "owner" and (
+        ad.seller_type != "owner" or not ad.owner_listing
+    ):
+        return await _skip(inventory, item.id, "owner_not_confirmed")
     # Detail responses may omit media even when discovery already saved it.
     # Preserve that snapshot before upsert so future retries can still use it.
     if not ad.photo_urls:

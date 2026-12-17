@@ -395,12 +395,15 @@ async def fetch_telegram_apartments(
     *,
     timeout: float = 20.0,
     limit: int = 120,
-    pages_per_channel: int = 12,
+    pages_per_channel: int | None = 12,
+    report: dict | None = None,
     max_age_hours: int = 48,
 ) -> list[LalafoAd]:
     """Fetch several recent public preview pages from each approved channel."""
 
     semaphore = asyncio.Semaphore(CHANNEL_CONCURRENCY)
+
+    completed = set()
 
     async def fetch_channel(http: httpx.AsyncClient, channel: str) -> list[LalafoAd]:
         parsed = urlparse(channel)
@@ -415,7 +418,7 @@ async def fetch_telegram_apartments(
         pages_read = 0
         try:
             async with asyncio.timeout(CHANNEL_FETCH_BUDGET_SECONDS):
-                for _ in range(max(1, pages_per_channel)):
+                while pages_per_channel is None or pages_read < max(1, pages_per_channel):
                     url = base if before is None else f"{base}?before={before}"
                     response: httpx.Response | None = None
                     for attempt in range(CHANNEL_REQUEST_ATTEMPTS):
@@ -460,9 +463,14 @@ async def fetch_telegram_apartments(
                         except ValueError:
                             continue
                     if not message_ids:
+                        if before and soup.select_one(".tgme_channel_info"):
+                            completed.add(channel)
                         break
                     next_before = min(message_ids)
-                    if next_before in seen_before:
+                    if next_before == 1:
+                        completed.add(channel)
+                        break
+                    if next_before in seen_before or (before and next_before >= before):
                         break
                     seen_before.add(next_before)
                     before = next_before
@@ -477,6 +485,7 @@ async def fetch_telegram_apartments(
                         (value if value.tzinfo else value.replace(tzinfo=timezone.utc)) < cutoff
                         for value in timestamps
                     ):
+                        completed.add(channel)
                         break
         except TimeoutError:
             logger.warning("Telegram source budget exhausted channel=%s pages=%d", channel, pages_read)
@@ -493,6 +502,9 @@ async def fetch_telegram_apartments(
             *(fetch_channel(http, channel) for channel in channels),
             return_exceptions=True,
         )
+    if report is not None:
+        report.update(channels_checked=len(completed), channels_total=len(set(channels)),
+                      owner_sweep_complete=bool(channels) and completed == set(channels))
     unique: dict[int, LalafoAd] = {}
     for channel, batch in zip(channels, batches):
         if isinstance(batch, BaseException):
@@ -521,6 +533,9 @@ async def fetch_telegram_apartments(
     )
     normal = [ad for ad in ordered if ad.seller_type != "realtor"]
     agents = [ad for ad in ordered if ad.seller_type == "realtor"]
+    if pages_per_channel is None:
+        # Never drop an owner because the shared discovery limit was reached.
+        limit = max(limit, sum(ad.seller_type == "owner" for ad in normal))
     selected = normal[:max(1, limit)]
     selected.extend(agents[:max(0, max(1, limit) - len(selected))])
     return selected

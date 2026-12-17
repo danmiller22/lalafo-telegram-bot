@@ -380,3 +380,60 @@ def test_owner_search_rejects_promoted_agents_and_missing_owner_flag():
                                    ("owner", False, False), ("owner", True, True)):
         ad = SimpleNamespace(seller_type=seller, owner_listing=flag)
         assert matches_owner_route(OWNER_AREA_ROUTES[0], ad) is expected
+
+
+@pytest.mark.asyncio
+async def test_backfill_waits_for_both_sources_and_prefers_late_owner(repositories, publication_clock, monkeypatch):
+    monkeypatch.setattr("app.rental_feed.datetime", datetime)
+    from app.inventory import InventoryRepository
+    apartments, _, sessions = repositories
+    inventory = InventoryRepository(sessions)
+    await apartments.upsert_discovered(make_ad(owner_listing=False, district="ЦУМ"))
+    assert await inventory.schedule_period() == 1
+    assert await inventory.claim_due() is None
+    await finish_cycle(sessions, "primary_feed", {"owner_sweep_complete": True})
+    await finish_cycle(sessions, "telegram_feed", {"owner_sweep_complete": False})
+    assert await inventory.claim_due() is None
+    owner = await apartments.upsert_discovered(make_ad(
+        lalafo_id=888888, price=28000, phone="+996555888888", photo_urls=["https://example.com/888.jpg"]))
+    await inventory.schedule_period()
+    assert (await inventory.claim_due()).apartment_id == owner.id
+    await finish_cycle(sessions, "telegram_feed", {"owner_sweep_complete": True})
+    from app.inventory import owner_sources_ready
+    async with sessions() as session:
+        assert await owner_sources_ready(session, datetime.now(timezone.utc))
+        assert not await owner_sources_ready(session, datetime.now(timezone.utc) + timedelta(hours=1))
+
+
+@pytest.mark.asyncio
+async def test_owner_sweep_resumes_failed_page(repositories, monkeypatch):
+    from app.rental_feed import refill
+    from app.config import OWNER_ROOM_ROUTES
+    import httpx
+    apartments, _, sessions = repositories
+    calls = []
+
+    class Feed:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def search(self, route, page):
+            calls.append((route, page))
+            if len(calls) == 2:
+                raise httpx.ReadTimeout("retry")
+            return {"items": [], "_meta": {"pageCount": 2, "currentPage": page}}
+
+    monkeypatch.setattr("app.rental_feed.PublicFeed", Feed)
+    runtime = SimpleNamespace(workflow_data={"settings": Settings(), "apartments": apartments})
+    await refill(runtime)
+    async with sessions() as session:
+        state = (await session.get(RentalFeedState, "primary_feed")).value
+        assert not state["owner_sweep_complete"]
+        assert state["owner_cursor"] == [0, 2]
+    await refill(runtime)
+    assert calls[2] == (OWNER_ROOM_ROUTES[0], 2)
+    assert all((url, 2) in calls for url in OWNER_ROOM_ROUTES)
+    async with sessions() as session:
+        state = (await session.get(RentalFeedState, "primary_feed")).value
+        assert state["owner_sweep_complete"]
+        assert state["owner_cursor"] is None

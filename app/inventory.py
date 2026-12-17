@@ -476,6 +476,19 @@ async def _balanced_stock(session: AsyncSession, statement) -> list[Apartment]:
 
 
 
+async def owner_sources_ready(session, now):
+    """Only a recent, complete collection from both feeds permits backfill."""
+    for key in ("primary_feed", "telegram_feed"):
+        state = await session.get(RentalFeedState, key)
+        value = state.value if state else {}
+        if value.get("state") != "waiting" or not value.get("owner_sweep_complete"):
+            return False
+        completed = value.get("last_success_at")
+        if not completed or as_utc(datetime.fromisoformat(completed)) < now - timedelta(minutes=30):
+            return False
+    return True
+
+
 class InventoryRepository:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
@@ -738,6 +751,16 @@ class InventoryRepository:
                 )
                 .values(status="skipped", last_error="excluded_author_policy")
             )
+            # Release only unattempted ordinary agent slots. A newly arrived
+            # owner must be able to displace fallback even in a full window.
+            await session.execute(delete(ApartmentInventoryQueue).where(
+                ApartmentInventoryQueue.window_key == period_window_key,
+                ApartmentInventoryQueue.status == "queued",
+                ApartmentInventoryQueue.attempts == 0,
+                ApartmentInventoryQueue.last_error.is_(None),
+                ApartmentInventoryQueue.apartment_id.in_(
+                    select(Apartment.id).where(Apartment.seller_type == "realtor")),
+            ))
             day_events = await publications_in_window(
                 session, day_start, day_end, include_external_repeats=False)
             published_non_owners = sum(event.seller_type != "owner" for event in day_events)
@@ -960,7 +983,7 @@ class InventoryRepository:
                 existing.last_error = None
             return len(planned)
 
-    async def _borrow_future_stock(self, session, *, now, day_end, lane=None):
+    async def _borrow_future_stock(self, session, *, now, day_end, lane=None, owners_only=False):
         """Move one eligible ordinary reservation into an otherwise empty due slot.
 
         Called under the same production claim lock, after the shared clock
@@ -973,6 +996,7 @@ class InventoryRepository:
             ApartmentInventoryQueue.status == "queued",
             ApartmentInventoryQueue.last_error.is_(None),
             ApartmentInventoryQueue.scheduled_at > now,
+            Apartment.seller_type == "owner" if owners_only else True,
             ApartmentInventoryQueue.scheduled_at < day_end + timedelta(days=1),
             ~ApartmentInventoryQueue.window_key.startswith(REQUESTED_WINDOW_PREFIX),
             ~ApartmentInventoryQueue.window_key.startswith("profile-original:"),
@@ -1197,9 +1221,16 @@ class InventoryRepository:
                     district=row[1],
                 )
             ]
+            all_due_owners = [row for row in due_rows if row[2] == "owner"
+                              and not row[4].startswith(REQUESTED_WINDOW_PREFIX)]
             if lane:
                 due_rows = [row for row in due_rows if
                             is_central_batch_location(row[1]) == (lane == "central")]
+            if not requested_only and only_apartment_ids is None and all_due_owners and not any(
+                    row[2] == "owner" or row[4].startswith(REQUESTED_WINDOW_PREFIX) for row in due_rows):
+                if lane == "central":
+                    return None
+                due_rows = all_due_owners
             if not due_rows and not requested_only and only_apartment_ids is None:
                 borrowed = None
                 if published_today >= MAX_PUBLICATIONS_PER_DAY - reserved_promotions:
@@ -1230,6 +1261,14 @@ class InventoryRepository:
             # Use an available owner before any realtor fallback, then choose
             # the best location within that seller group.
             preferred_seller_rows = [row for row in due_rows if row[2] == "owner"]
+            if not preferred_seller_rows and not requested_rows and only_apartment_ids is None:
+                if not await owner_sources_ready(session, claim_clock):
+                    return None
+                if lane is None:
+                    owner = await self._borrow_future_stock(session, now=now, day_end=day_end,
+                                                            owners_only=True)
+                    if owner:
+                        preferred_seller_rows = [owner]
             due_rows = preferred_seller_rows or due_rows
             best_location = min(central_location_rank(row[1]) for row in due_rows)
             due_rows = [row for row in due_rows if central_location_rank(row[1]) == best_location]

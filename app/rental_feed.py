@@ -1,5 +1,6 @@
 """Persistent Koyeb source replenishment, independent of external runners."""
 import asyncio
+from collections import deque
 from datetime import datetime,timedelta,timezone
 import logging
 import httpx
@@ -113,12 +114,16 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 8):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 9):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
         page_start = int(previous.value.get('next_page', 1))
         source_cycle = int(previous.value.get('source_cycle', 0))
+    # The eight disjoint citywide queries cover both room types at every price.
+    # Resume a failed page rather than treating a timeout as the end of supply.
+    cursor = None if central_only else previous.value.get("owner_cursor")
+    sweep_done = False
     stored=owners_stored=pages=details=page_errors=detail_errors=0
     queued = before
     try:
@@ -137,11 +142,15 @@ async def refill(runtime, *, central_only=False):
             search_plan = tuple((route, depth) for route, depth in refill_search_plan(queued, page_start, source_cycle)
                                 if route not in CENTRAL_FRESH_ROUTES)
         if search_plan:
-            search_plan = tuple(dict.fromkeys(search_plan))
+            search_plan = deque(dict.fromkeys((url, page) for url, page in search_plan
+                                              if central_only or url not in OWNER_ROOM_ROUTES))
+            if not central_only:
+                cursor = cursor or [0, 1]
+                search_plan.appendleft((OWNER_ROOM_ROUTES[cursor[0]], cursor[1]))
             seen=set(known)
             accepted=ListingIndex([])
             semaphore=asyncio.Semaphore(3)
-            async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
+            async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=bool(settings.lalafo_proxy_url)) as source:
                 async def read(raw):
                     nonlocal details, detail_errors
                     if raw.get('status_id')!=2 or raw.get('hide_phone'):return None
@@ -176,11 +185,21 @@ async def refill(runtime, *, central_only=False):
                 async with asyncio.timeout(360):
                     # Alternate page depths durably; repeated IDs are cached in DB.
                     last_page_error = None
-                    for route, page in search_plan:
+                    supplemental_pages = 0
+                    while search_plan:
+                        route, page = search_plan.popleft()
+                        sweeping = not central_only and route in OWNER_ROOM_ROUTES
+                        if not sweeping and not central_only:
+                            supplemental_pages += 1
+                            if supplemental_pages > 10:
+                                break
+                        errors_before = detail_errors
                         try:
                             raw_page = await source.search(route, page)
                         except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                             if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
+                                raise
+                            if sweeping:
                                 raise
                             last_page_error = exc
                             page_errors += 1
@@ -204,9 +223,26 @@ async def refill(runtime, *, central_only=False):
                                 checked_at=datetime.now(timezone.utc), reason="public_feed_status_2")
                             stored+=1
                             owners_stored += int(ad.seller_type == "owner" and ad.owner_listing)
-                        if stored > stored_before_page:
+                        if stored > stored_before_page and (not sweeping or pages % 4 == 0):
                             await InventoryRepository(sessions).schedule_period()
-                        if stored>=60:break
+                        if sweeping:
+                            if detail_errors > errors_before:
+                                raise RuntimeError("OwnerDetailIncomplete")
+                            meta = raw_page.get("_meta", {})
+                            if int(meta.get("currentPage", page)) != page:
+                                raise ValueError("UnexpectedOwnerPage")
+                            index = cursor[0]
+                            if page < int(meta.get("pageCount", 1)):
+                                cursor = [index, page + 1]
+                            elif index + 1 < len(OWNER_ROOM_ROUTES):
+                                cursor = [index + 1, 1]
+                            else:
+                                sweep_done = True
+                                cursor = None
+                            if cursor:
+                                search_plan.appendleft((OWNER_ROOM_ROUTES[cursor[0]], cursor[1]))
+                                continue
+                        if not sweeping and stored>=60:break
                     if pages == 0 and last_page_error is not None:
                         raise last_page_error
         inventory=InventoryRepository(sessions)
@@ -224,6 +260,7 @@ async def refill(runtime, *, central_only=False):
             async with asyncio.timeout(1800):
                 dispatch_result = await run(sessions=sessions, lane="central", batch_limit=100, stats=dispatch_stats)
         await finish_cycle(sessions, key, {
+            'owner_cursor': cursor, 'owner_sweep_complete': sweep_done,
             'stored': stored, 'owners_stored': owners_stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
             'dispatch_exit_code': dispatch_result, **dispatch_stats,
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
@@ -231,7 +268,7 @@ async def refill(runtime, *, central_only=False):
         }, error="CentralDispatchFailed" if dispatch_result else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'owner_cursor':cursor,'owner_sweep_complete':sweep_done,'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 
@@ -263,10 +300,12 @@ async def run_telegram_feed(runtime):
     sessions = apartments.sessions
     while True:
         try:
-            if await claim_cycle(sessions, "telegram_feed", interval=timedelta(minutes=10)):
+            if await claim_cycle(sessions, "telegram_feed", interval=timedelta(minutes=10), version=2):
                 try:
+                    report = {}
                     async with asyncio.timeout(180):
-                        result = await collect(settings, apartments, InventoryRepository(sessions))
+                        result = await collect(settings, apartments, InventoryRepository(sessions), report=report)
+                    result.update(report)
                     await finish_cycle(sessions, "telegram_feed", result)
                 except Exception as exc:
                     await finish_cycle(sessions, "telegram_feed", {}, error=type(exc).__name__)

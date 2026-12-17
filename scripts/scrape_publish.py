@@ -103,11 +103,11 @@ OWNER_OTHER_BATCH_SHARE = 0.50
 MAX_CANDIDATE_POOL = 300
 # Discovery must retain enough unique stock for the 70-card daily schedule
 # and its 48-hour no-repeat window.
-DISCOVERY_CANDIDATE_TARGET = 210
+DISCOVERY_CANDIDATE_TARGET = MAX_CANDIDATE_POOL
 DISCOVERY_COLLECTION_BUDGET_SECONDS = 300
-# Reserve part of the crawl for fallback sources when owner supply is thin.
-REALTOR_CANDIDATE_RESERVE_SHARE = 0.40
-OWNER_SHORTAGE_SEARCH_SECONDS = 150.0
+# No time or stock is reserved for agents ahead of owner discovery.
+REALTOR_CANDIDATE_RESERVE_SHARE = 0.0
+OWNER_SHORTAGE_SEARCH_SECONDS = DISCOVERY_COLLECTION_BUDGET_SECONDS
 # Two-bedroom value range; retained limits are used by reporting helpers.
 TWO_BEDROOM_MIN_PRICE = 25_000
 TWO_BEDROOM_MAX_PRICE = OWNER_MAX_PRICE

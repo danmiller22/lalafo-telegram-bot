@@ -16,11 +16,11 @@ from scripts.publish_inventory import _valid
 logger = logging.getLogger(__name__)
 
 
-async def collect(settings, apartments, inventory) -> dict[str, int]:
+async def collect(settings, apartments, inventory, *, report=None) -> dict[str, int]:
     """Read Telegram directly without any Lalafo request or discovery lease."""
     ads = await fetch_telegram_apartments(
         settings.telegram_source_channels, timeout=settings.http_timeout_seconds,
-        max_age_hours=48, limit=600, pages_per_channel=5,
+        max_age_hours=48, limit=600, pages_per_channel=None, report=report,
     )
     published = await apartments.published_lalafo_ids([ad.lalafo_id for ad in ads])
     eligible_repeats = await apartments.repostable_lalafo_ids([ad.lalafo_id for ad in ads], after_hours=REPOST_AFTER_HOURS)
@@ -43,6 +43,8 @@ async def collect(settings, apartments, inventory) -> dict[str, int]:
         await apartments.upsert_discovered(ad)
         stored += 1
         owners_stored += int(ad.owner_listing and ad.seller_type == 'owner')
+    if report is not None:
+        report["owners_stored"] = owners_stored
     queued = await inventory.schedule_period()
     result = {"fetched": len(ads), "stored": stored, "queued": queued}
     logger.info("Independent Telegram inventory %s rejected=%s", result, dict(rejected))
