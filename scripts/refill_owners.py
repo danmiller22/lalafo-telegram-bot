@@ -85,6 +85,11 @@ async def main():
         settings = get_settings()
         engine, sessions = create_engine_and_session(settings.database_url)
         try:
+            if os.getenv("BATCH_DIGEST"):
+                from app.owner_batch import authorize
+                await authorize(sessions, os.environ["BATCH_DIGEST"])
+                print("Owner batch authorized for one import; check cloud collector receipt.")
+                return 0
             async with PublicFeed(proxy_urls=settings.lalafo_proxy_url, verify_routes=True) as source:
                 await collect(source, sessions, settings, stats)
                 stats["complete"] = True

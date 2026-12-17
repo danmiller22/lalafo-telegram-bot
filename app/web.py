@@ -1410,6 +1410,22 @@ async def relay_lalafo_ingest(
     return JSONResponse({"ok": True, "stored": stored, "queued": queued, "rejected": rejected})
 
 
+@app.post("/internal/lalafo/owner-batch")
+async def owner_batch(request: Request) -> JSONResponse:
+    from app.owner_batch import consume, store
+    if _bot_runtime is None:
+        raise HTTPException(status_code=503)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 8 * 1024 * 1024:
+            raise HTTPException(status_code=413)
+        body.extend(chunk)
+    apartments = _bot_runtime.workflow_data["apartments"]
+    if not await consume(apartments.sessions, body):
+        raise HTTPException(status_code=425)
+    return JSONResponse(await store(apartments, body))
+
+
 @app.get("/health")
 async def health() -> JSONResponse:
     settings = get_settings()
@@ -1442,7 +1458,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve", "dec13_repeats"])
+                RentalFeedState.key.in_(["cloud_owner_feed", "primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve", "dec13_repeats"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(

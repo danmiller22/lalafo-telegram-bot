@@ -25,3 +25,23 @@ async def test_new_only_across_pages_and_runs(repositories, monkeypatch):
         assert stats["new_owner_listings"] == stats["new_queued"] == new
         assert stats["owners_queued"] == 1
     assert (await apartments.get_by_lalafo(4)).seller_type == "owner"
+
+
+@pytest.mark.asyncio
+async def test_single_use_owner_batch(repositories):
+    import json
+    from hashlib import sha256
+    from app.owner_batch import authorize, consume, store
+    apartments, _, sessions = repositories
+    body = json.dumps({"source_ids": 2, "pages": 2, "ads": [
+        make_ad().model_dump(mode="json"),
+        make_ad(lalafo_id=999, owner_listing=False).model_dump(mode="json")
+    ]}).encode()
+    assert not await consume(sessions, body)
+    await authorize(sessions, sha256(body).hexdigest())
+    assert not await consume(sessions, body+b" ")
+    assert await consume(sessions, body)
+    assert not await consume(sessions, body)
+    result = await store(apartments, body)
+    assert result["new_owner_listings"] == result["new_queued"] == result["eligible"] == 1
+    assert (await store(apartments, body))["new_owner_listings"] == 0

@@ -1,6 +1,11 @@
 name: Refill Rentify owner stock
 on:
   workflow_dispatch:
+    inputs:
+      batch_digest:
+        description: Optional SHA256 of an exact cloud worker batch
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -8,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refill:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 24
     steps:
@@ -19,6 +25,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - name: Collect verified owner listings without sending messages
         env:
+          BATCH_DIGEST: ${{ inputs.batch_digest }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           LALAFO_PROXY_URL: ${{ secrets.LALAFO_PROXY_URL }}
         run: python -m scripts.refill_owners
