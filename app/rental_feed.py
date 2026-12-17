@@ -292,6 +292,27 @@ async def run_central_feed(runtime):
         await asyncio.sleep(60)
 
 
+async def owner_supply_snapshot(sessions):
+    """Count contact-backed reservations and recorded sends, not scraped hits."""
+    from app.promotions import publication_window
+    now = datetime.now(timezone.utc)
+    events = publication_window(now - timedelta(hours=24), now)
+    async with sessions() as session:
+        queued, contacts = (await session.execute(
+            select(func.count(), func.count(func.distinct(Apartment.phone)))
+            .select_from(ApartmentInventoryQueue).join(Apartment)
+            .where(ApartmentInventoryQueue.status == "queued",
+                   Apartment.seller_type == "owner", Apartment.owner_listing.is_(True),
+                   Apartment.active.is_(True), Apartment.phone != "")
+        )).one()
+        sent = dict((await session.execute(
+            select(events.c.seller_type, func.count()).group_by(events.c.seller_type)
+        )).all())
+    return {"owners_queued": queued, "owner_contacts_queued": contacts,
+            "owner_posts_24h": sent.get("owner", 0), "realtor_posts_24h": sent.get("realtor", 0),
+            "all_posts_24h": sum(sent.values()), "measured_at": now.isoformat()}
+
+
 async def run_telegram_feed(runtime):
     from scripts.collect_telegram_inventory import collect
 
@@ -300,12 +321,13 @@ async def run_telegram_feed(runtime):
     sessions = apartments.sessions
     while True:
         try:
-            if await claim_cycle(sessions, "telegram_feed", interval=timedelta(minutes=10), version=2):
+            if await claim_cycle(sessions, "telegram_feed", interval=timedelta(minutes=10), version=3):
                 try:
                     report = {}
                     async with asyncio.timeout(180):
                         result = await collect(settings, apartments, InventoryRepository(sessions), report=report)
                     result.update(report)
+                    result["channel_supply"] = await owner_supply_snapshot(sessions)
                     await finish_cycle(sessions, "telegram_feed", result)
                 except Exception as exc:
                     await finish_cycle(sessions, "telegram_feed", {}, error=type(exc).__name__)

@@ -653,6 +653,13 @@ async def test_claim_due_allows_agent_only_backfill(repositories):
         )
 
     inventory = InventoryRepository(sessions)
+    assert await inventory.claim_due(now=now) is None
+    from app.models import RentalFeedState
+    async with sessions.begin() as session:
+        for key in ("primary_feed", "telegram_feed"):
+            session.add(RentalFeedState(key=key, value={
+                "state": "waiting", "last_success_at": now.isoformat(), "owner_sweep_complete": True,
+            }))
     claimed = await inventory.claim_due(now=now)
     assert claimed is not None
     async with sessions() as session:

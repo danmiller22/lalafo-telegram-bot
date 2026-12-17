@@ -437,3 +437,20 @@ async def test_owner_sweep_resumes_failed_page(repositories, monkeypatch):
         state = (await session.get(RentalFeedState, "primary_feed")).value
         assert state["owner_sweep_complete"]
         assert state["owner_cursor"] is None
+
+
+@pytest.mark.asyncio
+async def test_owner_supply_distinguishes_queue_and_receipts(repositories):
+    from app.inventory import InventoryRepository
+    from app.rental_feed import owner_supply_snapshot
+
+    apartments, _, sessions = repositories
+    owner = await apartments.upsert_discovered(make_ad())
+    await InventoryRepository(sessions).schedule_period()
+    counts = await owner_supply_snapshot(sessions)
+    assert counts["owners_queued"] == counts["owner_contacts_queued"] == 1
+    assert counts["owner_posts_24h"] == 0
+    await apartments.mark_published(owner.id, chat_id=-1001, message_id=101)
+    counts = await owner_supply_snapshot(sessions)
+    assert counts["all_posts_24h"] == counts["owner_posts_24h"] == 1
+    assert counts["realtor_posts_24h"] == 0
