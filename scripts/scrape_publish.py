@@ -27,7 +27,7 @@ from app.lalafo.phone import mask_phone
 from app.models import Apartment
 from app.state import PostedState, ad_fingerprint, normalized_district
 from app.listing_quality import central_intersection, district_priority, mix_prices, rental_value_band
-from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, listing_policy_eligible
+from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, listing_policy_eligible, matches_owner_route
 from app.telegram.formatting import format_apartment
 from app.telegram.source_filter import is_lodging_listing
 from app.telegram.sources import (
@@ -106,8 +106,8 @@ MAX_CANDIDATE_POOL = 300
 DISCOVERY_CANDIDATE_TARGET = 210
 DISCOVERY_COLLECTION_BUDGET_SECONDS = 300
 # Reserve part of the crawl for fallback sources when owner supply is thin.
-REALTOR_CANDIDATE_RESERVE_SHARE = 0.50
-OWNER_SHORTAGE_SEARCH_SECONDS = 60.0
+REALTOR_CANDIDATE_RESERVE_SHARE = 0.40
+OWNER_SHORTAGE_SEARCH_SECONDS = 150.0
 # Two-bedroom value range; retained limits are used by reporting helpers.
 TWO_BEDROOM_MIN_PRICE = 25_000
 TWO_BEDROOM_MAX_PRICE = OWNER_MAX_PRICE
@@ -490,6 +490,12 @@ def rotate_inventory_sources(urls, *, now=None):
         and "price[from]=25000" in url
         and f"price[to]={OWNER_MAX_PRICE}" in url
     ]
+    explicit = [url for url in owners if "/owner?" in url and url not in primary_owners]
+    if explicit:
+        primary_owners.extend(explicit[(cycle * 3 + i) % len(explicit)] for i in range(min(3, len(explicit))))
+    mixed = [url for url in owners if "/owner?" not in url]
+    if mixed:
+        primary_owners.append(mixed[cycle % len(mixed)])
     rotating_owners = [url for url in owners if url not in primary_owners]
     ordered = list(primary_owners)
     if rotating_owners:
@@ -1321,6 +1327,8 @@ async def run(
                         "Skipping ad id=%s reason=substandard_structure",
                         ad.lalafo_id,
                     )
+                    continue
+                if discovery_only and not matches_owner_route(search_url, ad):
                     continue
                 if discovery_only and ad.seller_type not in {"owner", "realtor"}:
                     if discovery_stats is not None:

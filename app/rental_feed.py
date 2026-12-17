@@ -5,8 +5,8 @@ import logging
 import httpx
 
 from sqlalchemy import select,text,func
-from app.config import INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS
-from app.listing_policy import RENT_MAX_PRICE
+from app.config import INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
+from app.listing_policy import RENT_MAX_PRICE, matches_owner_route
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState
 from app.inventory import InventoryRepository,as_utc,discovery_period_start,publication_window_open
 from app.lalafo.public_feed import PublicFeed,parsed_public_ad
@@ -34,16 +34,22 @@ CENTRAL_FRESH_ROUTES = tuple(
 
 
 
+def rotating_slice(routes, cycle, size):
+    return tuple(routes[(cycle * size + i) % len(routes)] for i in range(min(size, len(routes))))
+
+
 def refill_search_plan(queued, page_start, source_cycle=0):
     # A full reserve still needs fresh central listings to replace outgoing stock.
     yield from ((route, 1) for route in CENTRAL_FRESH_ROUTES)
     owner_end = 14 + len(INVENTORY_OWNER_DISTRICTS)
     owner_district_routes = INVENTORY_SEARCH_URLS[14:owner_end]
-    mixed_district_routes = INVENTORY_SEARCH_URLS[owner_end:-5]
+    mixed_district_routes = tuple(url for url in INVENTORY_SEARCH_URLS[owner_end:-5] if "/owner?" not in url)
     # Keep discovering outside the central pass even when the queue is full.
     # Rotate routes so every configured district eventually gets a fresh read.
-    if owner_district_routes:
-        yield owner_district_routes[source_cycle % len(owner_district_routes)], 1
+    yield from ((route, 1) for route in rotating_slice(OWNER_ROOM_ROUTES, source_cycle, 2))
+    yield from ((route, 1) for route in rotating_slice(OWNER_AREA_ROUTES, source_cycle, 3))
+    yield from ((route, 1) for route in rotating_slice(owner_district_routes, source_cycle, 3))
+    yield INVENTORY_SEARCH_URLS[5], 1
     if mixed_district_routes:
         yield mixed_district_routes[source_cycle % len(mixed_district_routes)], 1
     if queued < 20:
@@ -107,13 +113,13 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=4 if central_only else 7):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 8):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
         page_start = int(previous.value.get('next_page', 1))
         source_cycle = int(previous.value.get('source_cycle', 0))
-    stored=pages=details=page_errors=detail_errors=0
+    stored=owners_stored=pages=details=page_errors=detail_errors=0
     queued = before
     try:
         async with sessions.begin() as session:
@@ -124,11 +130,14 @@ async def refill(runtime, *, central_only=False):
         if central_only:
             start_depth = 3 + ((page_start - 1) % 4) * 4
             depths = (1, 2, *range(start_depth, start_depth + 4))
-            search_plan = tuple((route, depth) for depth in depths for route in CENTRAL_FRESH_ROUTES)
+            owner_routes = tuple(route.replace("?", "/owner?") for route in CENTRAL_FRESH_ROUTES)
+            search_plan = tuple((route, 1) for route in rotating_slice(owner_routes, source_cycle, 5))
+            search_plan += tuple((route, depth) for depth in depths for route in CENTRAL_FRESH_ROUTES)
         else:
             search_plan = tuple((route, depth) for route, depth in refill_search_plan(queued, page_start, source_cycle)
                                 if route not in CENTRAL_FRESH_ROUTES)
         if search_plan:
+            search_plan = tuple(dict.fromkeys(search_plan))
             seen=set(known)
             accepted=ListingIndex([])
             semaphore=asyncio.Semaphore(3)
@@ -188,12 +197,13 @@ async def refill(runtime, *, central_only=False):
                             raw_items.append(raw)
                         stored_before_page = stored
                         for ad in await asyncio.gather(*(read(raw) for raw in raw_items)):
-                            if ad is None or accepted.contains(ad):continue
+                            if ad is None or not matches_owner_route(route, ad) or accepted.contains(ad):continue
                             accepted.add(ad)
                             apartment = await apartments.upsert_discovered(ad)
                             await apartments.set_availability(apartment.id, status="active",
                                 checked_at=datetime.now(timezone.utc), reason="public_feed_status_2")
                             stored+=1
+                            owners_stored += int(ad.seller_type == "owner" and ad.owner_listing)
                         if stored > stored_before_page:
                             await InventoryRepository(sessions).schedule_period()
                         if stored>=60:break
@@ -214,14 +224,14 @@ async def refill(runtime, *, central_only=False):
             async with asyncio.timeout(1800):
                 dispatch_result = await run(sessions=sessions, lane="central", batch_limit=100, stats=dispatch_stats)
         await finish_cycle(sessions, key, {
-            'stored': stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
+            'stored': stored, 'owners_stored': owners_stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
             'dispatch_exit_code': dispatch_result, **dispatch_stats,
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
-            'source_cycle': source_cycle + (0 if central_only else 1),
+            'source_cycle': source_cycle + 1,
         }, error="CentralDispatchFailed" if dispatch_result else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'stored':stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + (0 if central_only else 1)},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 

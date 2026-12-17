@@ -82,8 +82,8 @@ async def test_single_slow_detail_does_not_block_next_candidate_on_same_worker()
 def test_owner_queries_reserve_time_for_fallback():
     from scripts.scrape_publish import crawl_source_budget
     args=dict(started_at=0,seconds=180,owner_count=4,source_count=10)
-    assert crawl_source_budget(**args,now=30,source_index=0)==(0,60)
-    assert crawl_source_budget(**args,now=45,source_index=1)==(1,45)
+    assert crawl_source_budget(**args,now=30,source_index=0)==(0,78)
+    assert crawl_source_budget(**args,now=45,source_index=1)==(1,63)
     assert crawl_source_budget(**args,now=163,source_index=1)==(4,17)
     assert crawl_source_budget(**args,now=180,source_index=4)==(4,0)
 
@@ -94,14 +94,14 @@ def test_unused_owner_time_remains_available_to_agencies():
     assert crawl_source_budget(started_at=0,now=30,seconds=180,source_index=4,owner_count=4,source_count=10)==(4,150)
 
 
-def test_thin_owner_supply_moves_to_realtors_after_one_minute_not_four():
+def test_thin_owner_supply_moves_to_realtors_after_two_and_half_minutes():
     from scripts.scrape_publish import crawl_source_budget
     args=dict(started_at=0,seconds=300,owner_count=70,source_count=85,source_index=1)
-    assert crawl_source_budget(**args, now=59, owner_candidates=0) == (1,1)
-    assert crawl_source_budget(**args, now=61, owner_candidates=0) == (70,239)
-    assert crawl_source_budget(**args, now=61, owner_candidates=2) == (70,239)
+    assert crawl_source_budget(**args, now=149, owner_candidates=0) == (1,1)
+    assert crawl_source_budget(**args, now=151, owner_candidates=0) == (70,149)
+    assert crawl_source_budget(**args, now=61, owner_candidates=2) == (1,89)
     # A healthy owner batch may retain its ordinary budget.
-    assert crawl_source_budget(**args, now=61, owner_candidates=18) == (1,89)
+    assert crawl_source_budget(**args, now=61, owner_candidates=18) == (1,119)
     # Preparation consumes the caller's deadline too; preserve fallback time.
     assert crawl_source_budget(**args, now=240, owner_candidates=0) == (70,60)
 
@@ -111,6 +111,6 @@ def test_preparation_does_not_consume_owner_search_budget():
 
     args = dict(started_at=0, search_started_at=95, seconds=300,
                 owner_count=4, source_count=10, owner_candidates=0)
-    assert crawl_source_budget(**args, now=95, source_index=0) == (0, 60)
-    assert crawl_source_budget(**args, now=156, source_index=0) == (4, 144)
+    assert crawl_source_budget(**args, now=95, source_index=0) == (0, 123)
+    assert crawl_source_budget(**args, now=219, source_index=0) == (4, 81)
     assert crawl_source_budget(**args, now=300, source_index=4) == (4, 0)

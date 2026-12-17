@@ -166,8 +166,8 @@ def test_source_urls_follow_the_operator_filters():
 def test_discovery_reserves_capacity_for_owner_shortage():
     targets = source_candidate_targets(300, source_count=3, batch_limit=18)
 
-    assert REALTOR_CANDIDATE_RESERVE_SHARE == 0.50
-    assert targets == [75, 150, 300]
+    assert REALTOR_CANDIDATE_RESERVE_SHARE == 0.40
+    assert targets == [90, 180, 300]
 
 
 
@@ -179,7 +179,7 @@ def test_inventory_sources_keep_fallback_capacity():
         owner_source_count=2,
     )
 
-    assert targets == [60, 120, 180, 240]
+    assert targets == [72, 144, 192, 240]
 
 
 
@@ -824,12 +824,15 @@ def test_searches_cover_owner_mixed_and_agency_inventory():
         if urlsplit(url).path.endswith('/studio/1-bedroom/owner'):
             q=parse_qs(urlsplit(url).query)
             owner_ranges.append((int(q['price[from]'][0]),int(q['price[to]'][0])))
-    assert owner_ranges==[(25000,40000),(25000,27999),(28000,31999),(32000,35999),(36000,40000)]
+    assert owner_ranges==[(25000,45000),(25000,27999),(28000,31999),(32000,35999),(36000,45000)]
     assert set(INVENTORY_OWNER_DISTRICTS) == {
         slug for slug, _ in LALAFO_DISTRICT_FILTERS
     }
-    assert len(INVENTORY_SEARCH_URLS) == 19 + len(INVENTORY_OWNER_DISTRICTS) + len(INVENTORY_MIXED_DISTRICTS)
-    assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + len(INVENTORY_OWNER_DISTRICTS)
+    from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES, INVENTORY_PRIORITY_DISTRICTS
+    extra = len(OWNER_ROOM_ROUTES) + len(OWNER_AREA_ROUTES)
+    assert extra == 64
+    assert len(INVENTORY_SEARCH_URLS) == 19 + extra + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + len(INVENTORY_OWNER_DISTRICTS) + len(INVENTORY_MIXED_DISTRICTS)
+    assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + extra + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/agent/real-estate-agency?' in url for url in INVENTORY_SEARCH_URLS) == 5
 
 
@@ -837,7 +840,7 @@ def test_source_rotation_covers_owner_and_unknown_sources():
     from scripts.scrape_publish import rotate_inventory_sources
     from app.config import INVENTORY_SEARCH_URLS
     primary = next(url for url in INVENTORY_SEARCH_URLS
-                   if "/studio/1-bedroom/owner?price[from]=25000&price[to]=40000" in url)
+                   if "/studio/1-bedroom/owner?price[from]=25000&price[to]=45000" in url)
     agencies = {url for url in INVENTORY_SEARCH_URLS if "real-estate-agency" in url}
     rotating = set(INVENTORY_SEARCH_URLS) - {primary} - agencies
     first_rotating = set()
@@ -847,7 +850,8 @@ def test_source_rotation_covers_owner_and_unknown_sources():
         assert set(urls) == set(INVENTORY_SEARCH_URLS)
         assert urls[0] == primary
         assert set(urls[-len(agencies):]) == agencies
-        first_rotating.add(urls[1])
+        assert all("/owner?" in url for url in urls[:4])
+        first_rotating.update(urls[1:5])
         first_agency.add(urls[-len(agencies)])
     assert first_rotating == rotating
     assert first_agency == agencies

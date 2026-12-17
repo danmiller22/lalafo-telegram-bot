@@ -46,6 +46,11 @@ def is_central_realtor_area(district: str | None) -> bool:
     return any(term in area for term in CENTRAL_REALTOR_TERMS)
 
 
+def matches_owner_route(route: str, ad: Any) -> bool:
+    """Promoted agents can appear even in a filtered owner search."""
+    return "/owner?" not in route or (ad.seller_type == "owner" and ad.owner_listing)
+
+
 def author_policy_eligible(*, seller_type: str | None, owner_listing: bool) -> bool:
     """Accept ordinary authors and realtor fallback without falsifying ownership."""
     return seller_type in {None, "unknown", "realtor"} or (seller_type == "owner" and owner_listing)

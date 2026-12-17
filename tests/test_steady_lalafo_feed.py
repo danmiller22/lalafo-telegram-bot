@@ -310,8 +310,11 @@ def test_full_reserve_still_searches_fresh_central_offers():
 
     full_plan = list(refill_search_plan(40, 12))
     assert full_plan[:len(CENTRAL_FRESH_ROUTES)] == [(route, 1) for route in CENTRAL_FRESH_ROUTES]
-    assert len(full_plan) == len(CENTRAL_FRESH_ROUTES) + 2
-    assert "/owner?" in full_plan[-2][0]
+    assert len(full_plan) == len(CENTRAL_FRESH_ROUTES) + 10
+    assert sum("/owner?" in url for url, _ in full_plan) == 9
+    from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
+    covered = {url for cycle in range(19) for url, _ in refill_search_plan(40, 1, cycle)}
+    assert set(OWNER_ROOM_ROUTES + OWNER_AREA_ROUTES) <= covered
     assert "/owner?" not in full_plan[-1][0]
     assert any('/bulvar-erkindik?' in route for route, _ in full_plan)
     assert any('/square-ala-too?' in route for route, _ in full_plan)
@@ -364,3 +367,16 @@ async def test_current_profile_public_contact_uses_standard_card_and_keeps_bans(
     runtime = SimpleNamespace(workflow_data={'settings': Settings(), 'apartments': apartments})
     assert await scan_profile(runtime) == {'active': 2, 'matched': 0, 'profile_contacts': 1, 'published': 1}
     publish.assert_awaited_once_with(runtime, allowed)
+
+
+def test_owner_search_rejects_promoted_agents_and_missing_owner_flag():
+    from types import SimpleNamespace
+    from app.config import OWNER_AREA_ROUTES, INVENTORY_SEARCH_URLS
+    from app.listing_policy import matches_owner_route
+
+    agent = SimpleNamespace(seller_type="realtor", owner_listing=False)
+    assert matches_owner_route(INVENTORY_SEARCH_URLS[0], agent)
+    for seller, flag, expected in (("realtor", False, False), ("unknown", True, False),
+                                   ("owner", False, False), ("owner", True, True)):
+        ad = SimpleNamespace(seller_type=seller, owner_listing=flag)
+        assert matches_owner_route(OWNER_AREA_ROUTES[0], ad) is expected

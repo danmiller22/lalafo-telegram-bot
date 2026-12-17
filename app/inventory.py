@@ -1000,8 +1000,8 @@ class InventoryRepository:
             return None
         from app.rental_market import daily_medians, value_rank
         medians = await daily_medians(session,now=now)
-        q, a = min(valid, key=lambda row:(central_location_rank(row[1].district),
-            row[1].seller_type != "owner",value_rank(row[1].price,row[1].rooms,row[1].district,medians),row[1].price))
+        q, a = min(valid, key=lambda row:(row[1].seller_type != "owner",
+            central_location_rank(row[1].district),value_rank(row[1].price,row[1].rooms,row[1].district,medians),row[1].price))
         q.scheduled_at = now
         q.window_key = f"{discovery_period_start(now).strftime('%Y%m%dT%H')}-two-hour-batches"
         await session.flush()
