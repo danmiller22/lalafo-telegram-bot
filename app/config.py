@@ -93,6 +93,8 @@ DEFAULT_SEARCH_URL = (
 # These feeds include both owners and realtors. Publication prefers owners.
 TELEGRAM_SOURCE_CHANNELS: tuple[str, ...] = (
     "https://t.me/s/apartbishkek",
+    "https://t.me/s/bishkek_kvartiry",
+    "https://t.me/s/kvartira_dom_bishkekk",
     "https://t.me/s/bishkekarendakv",
     "https://t.me/s/arenda_kvartiry_kg",
     "https://t.me/s/kvartirabish",
