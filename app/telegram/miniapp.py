@@ -134,9 +134,13 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     .agreement-text {{ white-space: pre-wrap; font-size: 15px; line-height: 1.5; margin-top: 16px; }}
     .access-benefits {{ margin: 14px 0; padding-left: 4px; color: #465672; text-align: left; font-size: 14px; line-height: 1.5; }}
     .access-benefits p {{ margin: 6px 0; }}
-    .support-faq {{ margin: 16px 0; text-align: left; }}
-    .support-faq summary {{ cursor: pointer; padding: 9px 0; font-weight: 600; }}
-    .support-faq p {{ white-space: pre-wrap; line-height: 1.45; }}
+    .support-faq {{ position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 9999; margin: 0; text-align: left; }}
+    .support-faq > summary {{ display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: #2168d7; color: white; font-size: 24px; cursor: pointer; list-style: none; box-shadow: 0 4px 16px #0004; }}
+    .support-faq > summary::-webkit-details-marker {{ display: none; }}
+    .support-panel {{ position: absolute; bottom: 64px; right: 0; width: min(340px, calc(100vw - 32px)); max-height: min(65vh, 500px); overflow-y: auto; box-sizing: border-box; padding: 16px; border-radius: 16px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #172b24); box-shadow: 0 4px 24px #0004; }}
+    .support-panel h2 {{ font-size: 17px; margin: 0 0 10px; }}
+    .support-panel summary {{ cursor: pointer; padding: 9px 0; font-weight: 600; }}
+    .support-panel p {{ white-space: pre-wrap; line-height: 1.45; }}
     .hidden {{ display: none !important; }}
   </style>
 </head>
@@ -166,9 +170,11 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     <p>{THREE_DAY_PRICE} сом - все контакты на 3 дня</p>
     <p>{WEEK_PRICE} сом - все контакты на 7 дней</p>
   </section>
-  <details class="support-faq"><summary>🛟 Техподдержка и частые вопросы</summary>
-    {faq_html}
-    <a id="support-operator" href="{safe_support_url}" target="_blank" rel="noopener">Написать оператору</a>
+  <details id="support-faq" class="support-faq"><summary aria-label="Техподдержка">🛟</summary>
+    <div class="support-panel"><h2>Техподдержка и частые вопросы</h2>
+      {faq_html}
+      <a id="support-operator" href="{safe_support_url}" target="_blank" rel="noopener">Написать оператору</a>
+    </div>
   </details>
   <button id="resume-payment" class="secondary hidden" style="margin-top:14px">Вернуться к оплате</button>
   <button id="pay-now" class="primary"{'' if payment_urls else ' disabled'}>Оплатить {WEEK_PRICE} сом</button>
@@ -505,7 +511,8 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
   function goBack() {{
     const agreement = el("agreement");
     if (agreement.open) {{
-      if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
+      document.body.appendChild(el("support-faq"));
+    if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
       return;
     }}
     const waiting = lastSession && ["awaiting_receipt", "pending"].includes(lastSession.status);
@@ -537,13 +544,16 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     telegramContext();
     load();
   }});
+  el("agreement").addEventListener("close", () => document.body.appendChild(el("support-faq")));
   el("terms-link").onclick = event => {{
     event.preventDefault();
     const agreement = el("agreement");
+    agreement.appendChild(el("support-faq"));
     if (agreement.showModal) agreement.showModal(); else agreement.setAttribute("open", "");
   }};
   el("close-agreement").onclick = () => {{
     const agreement = el("agreement");
+    document.body.appendChild(el("support-faq"));
     if (agreement.close) agreement.close(); else agreement.removeAttribute("open");
   }};
   function updatePlanSelection() {{

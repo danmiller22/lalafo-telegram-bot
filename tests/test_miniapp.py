@@ -122,6 +122,9 @@ def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     assert 'const canPay = !approved && !waiting && !apartmentUnavailable' in html
     assert 'id="pay-lifetime"' not in html
     assert "Техподдержка и частые вопросы" in html
+    assert 'id="support-faq"' in html
+    assert "position: fixed; right: 16px" in html
+    assert "border-radius: 50%" in html
     assert 'id="support-operator"' in html
     assert "Открываю Finik" not in html
     assert "Создаём защищённую ссылку" not in html
