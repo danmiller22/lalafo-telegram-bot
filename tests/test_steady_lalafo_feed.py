@@ -431,6 +431,11 @@ async def test_owner_sweep_resumes_failed_page(repositories, monkeypatch):
         assert not state["owner_sweep_complete"]
         assert state["owner_cursor"] == [0, 2]
     await refill(runtime)
+    assert len(calls) == 2
+    async with sessions.begin() as session:
+        row = await session.get(RentalFeedState, "primary_feed")
+        row.value = {**row.value, "collection_retry_at": datetime.now(timezone.utc).isoformat()}
+    await refill(runtime)
     assert calls[2] == (OWNER_ROOM_ROUTES[0], 2)
     assert all((url, 2) in calls for url in OWNER_ROOM_ROUTES)
     async with sessions() as session:
@@ -516,3 +521,24 @@ async def test_socks_failure_is_a_retryable_detail_error(monkeypatch):
         with pytest.raises(httpx.ProxyError):
             await feed.detail(11)
         assert get.await_count == 3
+
+
+def test_collection_retry_bounded_and_resets():
+    from app.rental_feed import collection_retry
+    now = datetime.now(timezone.utc)
+    state = {}
+    for minutes in (10, 20, 40, 60, 60):
+        state = collection_retry(state, {}, "ConnectTimeout", now)
+        assert datetime.fromisoformat(state["collection_retry_at"]) == now + timedelta(minutes=minutes)
+    assert collection_retry(state, {"stored": 2}, "OwnerDetailIncomplete", now)["collection_failures"] == 1
+    assert collection_retry(state, {}, None, now)["collection_retry_at"] is None
+    assert collection_retry({}, {}, "HTTPStatusError:HTTP429", now)["collection_retry_at"] == (now + timedelta(hours=1)).isoformat()
+
+
+@pytest.mark.asyncio
+async def test_hosted_cooldown_does_not_block_other_sources(repositories):
+    _, _, sessions = repositories
+    await finish_cycle(sessions, "primary_feed", {}, error="ConnectTimeout")
+    assert not await claim_cycle(sessions, "primary_feed", version=10)
+    assert await claim_cycle(sessions, "telegram_feed")
+    assert await claim_cycle(sessions, "cloud_owner_feed")

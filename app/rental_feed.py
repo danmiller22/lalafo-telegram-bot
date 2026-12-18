@@ -78,6 +78,21 @@ def refill_search_plan(queued, page_start, source_cycle=0):
 
 
 
+LALAFO_COLLECTORS = {"primary_feed", "central_feed", "profile_originals"}
+
+
+def collection_retry(previous, result, error, now):
+    if not error or error == "CentralDispatchFailed":
+        return {"collection_failures": 0, "collection_retry_at": None}
+    # A partial sweep with useful stock should resume at the normal cadence.
+    streak = 1 if result.get("stored") else min(4, previous.get("collection_failures", 0) + 1)
+    minutes = (10, 20, 40, 60)[streak - 1]
+    if error.endswith((":HTTP403", ":HTTP429")):
+        minutes = 60
+    return {"collection_failures": streak,
+            "collection_retry_at": (now + timedelta(minutes=minutes)).isoformat()}
+
+
 async def claim_cycle(sessions,key,*,interval=timedelta(minutes=10),lease=timedelta(minutes=8),version=None):
     now=datetime.now(timezone.utc)
     async with sessions.begin() as session:
@@ -86,6 +101,10 @@ async def claim_cycle(sessions,key,*,interval=timedelta(minutes=10),lease=timede
         row=await session.get(RentalFeedState,key,with_for_update=True)
         value=row.value if row else {}
         if value.get('lease_until') and datetime.fromisoformat(value['lease_until'])>now:return False
+        retry_at = value.get("collection_retry_at")
+        if (key in LALAFO_COLLECTORS and interval > timedelta(0)
+                and retry_at and datetime.fromisoformat(retry_at) > now):
+            return False
         same_version=version is None or value.get('version')==version
         if same_version and value.get('last_success_at') and datetime.fromisoformat(value['last_success_at'])+interval>now:return False
         if not same_version:value={k:v for k,v in value.items() if k!='last_success_at'}
@@ -101,6 +120,8 @@ async def finish_cycle(sessions,key,result,*,error=None):
         row=await session.get(RentalFeedState,key,with_for_update=True)
         value={**(row.value if row else {}),**result,'state':'error' if error else 'waiting',
                'last_error':error,'last_completed_at':now.isoformat(),'lease_until':None}
+        if key in LALAFO_COLLECTORS:
+            value.update(collection_retry(row.value if row else {}, result, error, now))
         if not error:value['last_success_at']=now.isoformat()
         if row:row.value=value
         else:session.add(RentalFeedState(key=key,value=value))
