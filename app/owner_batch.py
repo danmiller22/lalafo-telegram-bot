@@ -40,6 +40,9 @@ async def store(apartments, body):
     sessions = apartments.sessions
     inventory = InventoryRepository(sessions)
     payload = json.loads(body)
+    if payload.get("kind") == "requested_detail_check":
+        from app.requested_verification import apply_checks
+        return await apply_checks(sessions, payload)
     ads = []
     index = ListingIndex([])
     for item in payload["ads"]:

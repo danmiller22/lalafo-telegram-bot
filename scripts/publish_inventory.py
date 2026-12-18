@@ -194,7 +194,13 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
             and apartment.availability_reason == "public_feed_status_2"
             and checked is not None
             and as_utc(checked) >= datetime.now(timezone.utc)-timedelta(minutes=15))
-        if fresh_evidence and not (is_requested and stored.lalafo_id in PUBLIC_REPEAT_PRICES):
+        from app.requested_verification import VERIFIED
+        selected = is_requested and stored.lalafo_id in PUBLIC_REPEAT_PRICES
+        if selected:
+            fresh_evidence = (checked is not None and apartment.availability_status == "active"
+                              and apartment.availability_reason == VERIFIED
+                              and as_utc(checked) >= datetime.now(timezone.utc)-timedelta(minutes=5))
+        if fresh_evidence:
             ad = stored
         else:
             from app.lalafo.public_feed import PublicFeed, parsed_public_ad

@@ -237,3 +237,23 @@ async def test_selected_center_repeat_on_native_scheduler_tick(repositories):
     item = await inv.claim_due(now=START+timedelta(hours=3), lane='ordinary')
     assert item and item.apartment_id == a.id
     assert not await inv.claim_due(now=START+timedelta(hours=3), lane='central')
+
+
+@pytest.mark.asyncio
+async def test_cloud_check_is_scoped_to_exact_recent_selected_contacts(repositories):
+    from app.models import LalafoAutoReplyMeta
+    from app.promotions import THREE_HOUR_REPEAT_PREFIX
+    from app.requested_verification import apply_checks
+    apartments, _, sessions = repositories
+    ad = make_ad(lalafo_id=119103349, source_url="https://lalafo.kg/bishkek/ads/test-id-119103349", price=37000)
+    a = await apartments.upsert_discovered(ad)
+    payload = {"checked_at": datetime.now(timezone.utc).isoformat(), "ads": [ad.model_dump(mode="json")]}
+    assert (await apply_checks(sessions, payload))["source_checks"] == []
+    async with sessions.begin() as session:
+        session.add(LalafoAutoReplyMeta(key=THREE_HOUR_REPEAT_PREFIX + str(a.id), value=str(ad.lalafo_id)))
+    assert (await apply_checks(sessions, payload))["source_checks"] == [ad.lalafo_id]
+    payload["ads"][0]["phone"] = "+996555111111"
+    assert (await apply_checks(sessions, payload))["source_checks"] == []
+    payload["checked_at"] = (datetime.now(timezone.utc) - timedelta(minutes=6)).isoformat()
+    with pytest.raises(ValueError):
+        await apply_checks(sessions, payload)
