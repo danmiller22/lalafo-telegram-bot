@@ -828,10 +828,10 @@ def test_searches_cover_owner_mixed_and_agency_inventory():
     assert set(INVENTORY_OWNER_DISTRICTS) == {
         slug for slug, _ in LALAFO_DISTRICT_FILTERS
     }
-    from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES, INVENTORY_PRIORITY_DISTRICTS
+    from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES, INVENTORY_PRIORITY_DISTRICTS, EXTRA_ROOM_ROUTES
     extra = len(OWNER_ROOM_ROUTES) + len(OWNER_AREA_ROUTES)
     assert extra == 64
-    assert len(INVENTORY_SEARCH_URLS) == 19 + extra + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + len(INVENTORY_OWNER_DISTRICTS) + len(INVENTORY_MIXED_DISTRICTS)
+    assert len(INVENTORY_SEARCH_URLS) == 19 + extra + len(EXTRA_ROOM_ROUTES) + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + len(INVENTORY_OWNER_DISTRICTS) + len(INVENTORY_MIXED_DISTRICTS)
     assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + extra + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/agent/real-estate-agency?' in url for url in INVENTORY_SEARCH_URLS) == 5
 
