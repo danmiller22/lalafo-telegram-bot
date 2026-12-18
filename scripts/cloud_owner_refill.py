@@ -7,7 +7,7 @@ import secrets
 import subprocess
 import httpx
 
-from app.config import get_settings, OWNER_ROOM_ROUTES
+from app.config import get_settings, OWNER_ROOM_ROUTES, EXTRA_ROOM_ROUTES
 from app.lalafo.public_feed import PublicFeed, parsed_public_ad
 from app.state import ListingIndex
 from scripts.publish_inventory import _valid
@@ -36,24 +36,36 @@ async def gather(source):
         if ad.seller_type == "owner" and ad.owner_listing and ad.photo_urls and _valid(ad, get_settings())[0]:
             return ad
 
-    for route in OWNER_ROOM_ROUTES:
-        page = 1
-        while True:
-            data = await source.search(route, page)
-            meta = data["_meta"]
-            if int(meta["currentPage"]) != page:
-                raise ValueError("UnexpectedPage")
-            pages += 1
-            ids = {int(r["id"]) for r in data["items"] if r.get("id") and r.get("status_id") == 2
-                   and not r.get("hide_phone") and 25000 <= int(r.get("price") or 0) <= 45000} - seen
-            seen.update(ids)
-            for ad in await asyncio.gather(*(read(i) for i in sorted(ids))):
-                if ad and not index.contains(ad):
-                    ads.append(ad.model_dump(mode="json"))
-                    index.add(ad)
-            if page >= int(meta["pageCount"]):
-                break
-            page += 1
+    # Supplement the complete owner sweep with mixed searches. read()
+    # accepts only owners explicitly confirmed on the detail page.
+    async def scan(routes):
+        nonlocal pages
+        for route in routes:
+            page = 1
+            while True:
+                data = await source.search(route, page)
+                meta = data["_meta"]
+                if int(meta["currentPage"]) != page:
+                    raise ValueError("UnexpectedPage")
+                pages += 1
+                ids = {int(r["id"]) for r in data["items"] if r.get("id") and r.get("status_id") == 2
+                       and not r.get("hide_phone") and 25000 <= int(r.get("price") or 0) <= 45000} - seen
+                seen.update(ids)
+                for ad in await asyncio.gather(*(read(i) for i in sorted(ids))):
+                    if ad and not index.contains(ad):
+                        ads.append(ad.model_dump(mode="json"))
+                        index.add(ad)
+                if page >= int(meta["pageCount"]):
+                    break
+                page += 1
+
+    await scan(OWNER_ROOM_ROUTES)
+    try:
+        await scan(EXTRA_ROOM_ROUTES)
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        # Keep the completed citywide owner batch even if the optional
+        # enrichment is interrupted. Never retry access denials.
+        print("EXTRA_OWNER_SEARCH_INCOMPLETE", type(exc).__name__, flush=True)
     return json.dumps({"nonce": secrets.token_hex(32), "pages": pages, "source_ids": len(seen),
                        "ads": ads}, ensure_ascii=False, separators=(",", ":")).encode()
 

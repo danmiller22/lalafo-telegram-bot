@@ -62,3 +62,42 @@ async def test_cloud_pass_can_cover_unavailable_hosted_lalafo_but_not_telegram(r
     async with sessions() as session:
         assert await owner_sources_ready(session, now)
         assert not await owner_sources_ready(session, now + timedelta(hours=6))
+
+
+@pytest.mark.asyncio
+async def test_cloud_extra_search_checks_details_and_excludes_realtors(monkeypatch):
+    import json
+    from scripts import cloud_owner_refill as cloud
+    calls = []
+
+    class Source:
+        async def search(self, route, page):
+            calls.append((route, page))
+            items = []
+            if route == cloud.EXTRA_ROOM_ROUTES[-1] and page == 2:
+                items = [{"id": i, "status_id": 2, "price": 32000} for i in (171, 172)]
+            return {"items": items, "_meta": {"currentPage": page, "pageCount": 2}}
+
+        async def detail(self, i):
+            return make_ad(lalafo_id=i, seller_type="owner" if i == 171 else "realtor",
+                           owner_listing=i == 171, price=32000)
+
+    monkeypatch.setattr(cloud, "parsed_public_ad", lambda ad: ad)
+    result = json.loads(await cloud.gather(Source()))
+    assert calls == [(r, p) for r in OWNER_ROOM_ROUTES + cloud.EXTRA_ROOM_ROUTES for p in (1, 2)]
+    assert [a["lalafo_id"] for a in result["ads"]] == [171]
+
+
+@pytest.mark.asyncio
+async def test_extra_search_timeout_preserves_full_owner_pass():
+    import httpx
+    import json
+    from scripts import cloud_owner_refill as cloud
+
+    class Source:
+        async def search(self, route, page):
+            if route in cloud.EXTRA_ROOM_ROUTES:
+                raise httpx.ReadTimeout("test")
+            return {"items": [], "_meta": {"currentPage": page, "pageCount": 1}}
+
+    assert json.loads(await cloud.gather(Source()))["pages"] == len(OWNER_ROOM_ROUTES)
