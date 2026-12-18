@@ -6,7 +6,7 @@ import logging
 import httpx
 
 from sqlalchemy import select,text,func
-from app.config import INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
+from app.config import EXTRA_ROOM_ROUTES, INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
 from app.listing_policy import RENT_MAX_PRICE, matches_owner_route
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState
 from app.inventory import InventoryRepository,as_utc,discovery_period_start,publication_window_open
@@ -44,7 +44,7 @@ def refill_search_plan(queued, page_start, source_cycle=0):
     yield from ((route, 1) for route in CENTRAL_FRESH_ROUTES)
     owner_end = 14 + len(INVENTORY_OWNER_DISTRICTS)
     owner_district_routes = INVENTORY_SEARCH_URLS[14:owner_end]
-    mixed_district_routes = tuple(url for url in INVENTORY_SEARCH_URLS[owner_end:-5] if "/owner?" not in url)
+    mixed_district_routes = tuple(url for url in INVENTORY_SEARCH_URLS[owner_end:-5] if "/owner?" not in url and url not in EXTRA_ROOM_ROUTES)
     # Keep discovering outside the central pass even when the queue is full.
     # Rotate routes so every configured district eventually gets a fresh read.
     yield from ((route, 1) for route in rotating_slice(OWNER_ROOM_ROUTES, source_cycle, 2))
@@ -53,6 +53,7 @@ def refill_search_plan(queued, page_start, source_cycle=0):
     yield INVENTORY_SEARCH_URLS[5], 1
     if mixed_district_routes:
         yield mixed_district_routes[source_cycle % len(mixed_district_routes)], 1
+    yield from ((route, 1) for route in rotating_slice(EXTRA_ROOM_ROUTES, source_cycle, 2))
     if queued < 20:
         yield from ((route, 2) for route in CENTRAL_FRESH_ROUTES)
         # Rotate one further page while stock is thin. Page one stays fresh.
@@ -114,7 +115,7 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 9):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 10):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
@@ -123,6 +124,7 @@ async def refill(runtime, *, central_only=False):
     # The eight disjoint citywide queries cover both room types at every price.
     # Resume a failed page rather than treating a timeout as the end of supply.
     cursor = None if central_only else previous.value.get("owner_cursor")
+    retry_cursor = None
     sweep_done = False
     stored=owners_stored=pages=details=page_errors=detail_errors=0
     queued = before
@@ -161,7 +163,7 @@ async def refill(runtime, *, central_only=False):
                             if ad.photo_urls and ad.seller_type in {'owner', 'realtor'}:
                                 return ad
                             raise ValueError('SearchNeedsDetail')
-                        if reason not in {'phone','rooms','wrong_category','wrong_city'}:return None
+                        if reason not in {'phone','rooms','wrong_category','wrong_city','too_few_photos'}:return None
                         # Search params often contain only the district, not rooms.
                         if reason=='rooms' and ad.rooms:return None
                         raise ValueError('SearchNeedsDetail')
@@ -191,7 +193,7 @@ async def refill(runtime, *, central_only=False):
                         sweeping = not central_only and route in OWNER_ROOM_ROUTES
                         if not sweeping and not central_only:
                             supplemental_pages += 1
-                            if supplemental_pages > 10:
+                            if supplemental_pages > 12:
                                 break
                         errors_before = detail_errors
                         try:
@@ -227,7 +229,9 @@ async def refill(runtime, *, central_only=False):
                             await InventoryRepository(sessions).schedule_period()
                         if sweeping:
                             if detail_errors > errors_before:
-                                raise RuntimeError("OwnerDetailIncomplete")
+                                # Finish other searches even if one detail times out.
+                                # Retry from the earliest incomplete page next cycle.
+                                retry_cursor = retry_cursor or cursor
                             meta = raw_page.get("_meta", {})
                             if int(meta.get("currentPage", page)) != page:
                                 raise ValueError("UnexpectedOwnerPage")
@@ -237,7 +241,7 @@ async def refill(runtime, *, central_only=False):
                             elif index + 1 < len(OWNER_ROOM_ROUTES):
                                 cursor = [index + 1, 1]
                             else:
-                                sweep_done = True
+                                sweep_done = retry_cursor is None
                                 cursor = None
                             if cursor:
                                 search_plan.appendleft((OWNER_ROOM_ROUTES[cursor[0]], cursor[1]))
@@ -260,15 +264,15 @@ async def refill(runtime, *, central_only=False):
             async with asyncio.timeout(1800):
                 dispatch_result = await run(sessions=sessions, lane="central", batch_limit=100, stats=dispatch_stats)
         await finish_cycle(sessions, key, {
-            'owner_cursor': cursor, 'owner_sweep_complete': sweep_done,
+            'owner_cursor': retry_cursor or cursor, 'owner_sweep_complete': sweep_done,
             'stored': stored, 'owners_stored': owners_stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
             'dispatch_exit_code': dispatch_result, **dispatch_stats,
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
             'source_cycle': source_cycle + 1,
-        }, error="CentralDispatchFailed" if dispatch_result else None)
+        }, error="CentralDispatchFailed" if dispatch_result else "OwnerDetailIncomplete" if retry_cursor else None)
     except asyncio.CancelledError:raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'owner_cursor':cursor,'owner_sweep_complete':sweep_done,'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{'owner_cursor':retry_cursor or cursor,'owner_sweep_complete':sweep_done,'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 

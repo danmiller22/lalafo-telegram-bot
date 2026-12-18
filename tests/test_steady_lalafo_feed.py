@@ -310,7 +310,7 @@ def test_full_reserve_still_searches_fresh_central_offers():
 
     full_plan = list(refill_search_plan(40, 12))
     assert full_plan[:len(CENTRAL_FRESH_ROUTES)] == [(route, 1) for route in CENTRAL_FRESH_ROUTES]
-    assert len(full_plan) == len(CENTRAL_FRESH_ROUTES) + 10
+    assert len(full_plan) == len(CENTRAL_FRESH_ROUTES) + 12
     assert sum("/owner?" in url for url, _ in full_plan) == 9
     from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
     covered = {url for cycle in range(19) for url, _ in refill_search_plan(40, 1, cycle)}
@@ -454,3 +454,65 @@ async def test_owner_supply_distinguishes_queue_and_receipts(repositories):
     counts = await owner_supply_snapshot(sessions)
     assert counts["all_posts_24h"] == counts["owner_posts_24h"] == 1
     assert counts["realtor_posts_24h"] == 0
+
+
+@pytest.mark.asyncio
+async def test_single_detail_timeout_does_not_starve_later_sources(repositories, monkeypatch):
+    import httpx
+    from app.config import OWNER_ROOM_ROUTES
+    from app.rental_feed import refill, EXTRA_ROOM_ROUTES
+    apartments, _, sessions = repositories
+    calls = []
+
+    class Feed:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def search(self, route, page):
+            calls.append(route)
+            items = [{"id": 991991, "status_id": 2, "price": 30000}] if len(calls) == 1 else []
+            return {"items": items}
+        async def detail(self, source_id):
+            raise httpx.ReadTimeout("test")
+
+    monkeypatch.setattr("app.rental_feed.PublicFeed", Feed)
+    await refill(SimpleNamespace(workflow_data={"settings": Settings(), "apartments": apartments}))
+    assert set(OWNER_ROOM_ROUTES) <= set(calls)
+    assert len(set(calls).intersection(EXTRA_ROOM_ROUTES)) == 2
+    async with sessions() as session:
+        state = (await session.get(RentalFeedState, "primary_feed")).value
+        assert state["owner_cursor"] == [0, 1]
+        assert not state["owner_sweep_complete"]
+        assert state["last_error"] == "OwnerDetailIncomplete"
+
+
+@pytest.mark.asyncio
+async def test_dead_route_rechecked_after_transport_failure(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.lalafo.public_feed import PublicFeed
+    import httpx
+    probe = AsyncMock(return_value=["http://verified.example:8080"])
+    monkeypatch.setattr("scripts.select_lalafo_proxy.find_working_proxies", probe)
+    monkeypatch.setattr(PublicFeed, "_route_cache", {})
+    monkeypatch.setattr("app.lalafo.public_feed.asyncio.sleep", AsyncMock())
+    async with PublicFeed(verify_routes=True) as feed:
+        monkeypatch.setattr(feed.client, "get", AsyncMock(side_effect=httpx.ConnectTimeout("test")))
+        with pytest.raises(httpx.ConnectTimeout):
+            await feed.detail(11)
+    async with PublicFeed(verify_routes=True):
+        pass
+    assert probe.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_socks_failure_is_a_retryable_detail_error(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.lalafo.public_feed import PublicFeed, SocksProtocolError
+    import httpx
+    monkeypatch.setattr("app.lalafo.public_feed.asyncio.sleep", AsyncMock())
+    async with PublicFeed() as feed:
+        get = AsyncMock(side_effect=SocksProtocolError("test"))
+        monkeypatch.setattr(feed.client, "get", get)
+        with pytest.raises(httpx.ProxyError):
+            await feed.detail(11)
+        assert get.await_count == 3

@@ -50,7 +50,7 @@ def test_parses_fresh_owner_apartment_with_album_and_contact() -> None:
 
 
 @pytest.mark.parametrize("seller", ["Собственник", "Агентство", "Автор не указан"])
-@pytest.mark.parametrize("price,eligible", [(24_999,False),(25_000,True),(40_000,True),(40_001,False)])
+@pytest.mark.parametrize("price,eligible", [(24_999,False),(25_000,True),(40_000,True),(40_001,True),(45_000,True),(45_001,False)])
 def test_telegram_whole_apartments_share_the_exact_25_to_45k_range(seller, price, eligible):
     from app.config import Settings
     from scripts.publish_inventory import _valid
@@ -278,3 +278,12 @@ def test_confirmed_realtor_classification_wins_over_owner_mentions(author):
 def test_negative_agency_mentions_do_not_exclude_actual_owners(author):
     ads=parse_telegram_apartments(_post(f'Сдам 1-комнатную квартиру. Цена 30 000 сом. {author}. 0705 123 456'),now=datetime(2026,9,23,7,tzinfo=timezone.utc))
     assert len(ads)==1 and ads[0].seller_type=='owner'
+
+
+@pytest.mark.parametrize("rooms,expected", [(1, True), (2, False)])
+def test_kyrgyz_owner_offer(rooms, expected):
+    html = _post(f"Бишкек. {rooms} бөлмө батир ижарага берилет. Үй ээсимин. 32 миң сом. 0705 123 456")
+    ads = parse_telegram_apartments(html, now=datetime(2026,9,23,7,tzinfo=timezone.utc))
+    assert bool(ads) == expected
+    if ads:
+        assert ads[0].seller_type == "owner" and ads[0].price == 32000

@@ -83,4 +83,8 @@ def is_apartment_offer(
 
 def is_owner_offer(text: str) -> bool:
     normalized = (text or "").casefold().replace("ё", "е")
-    return any(term in normalized for term in OWNER_TERMS)
+    if re.search(r"\bне\s+(?:собственник|хозяин|хозяйка)|\b(?:ээси|ээс[иы]мин|хозяин)\s+эмес", normalized):
+        return False
+    return any(term in normalized for term in OWNER_TERMS) or bool(
+        re.search(r"\b(?:үй|батирдин|квартиранын)\s+ээсимин\b", normalized)
+    )

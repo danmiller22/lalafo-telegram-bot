@@ -45,6 +45,7 @@ async def collect(settings, apartments, inventory, *, report=None) -> dict[str, 
         owners_stored += int(ad.owner_listing and ad.seller_type == 'owner')
     if report is not None:
         report["owners_stored"] = owners_stored
+        report["rejected"] = dict(rejected)
     queued = await inventory.schedule_period()
     result = {"fetched": len(ads), "stored": stored, "queued": queued}
     logger.info("Independent Telegram inventory %s rejected=%s", result, dict(rejected))

@@ -50,6 +50,7 @@ PRICE_PATTERNS = (
     ),
 )
 THOUSANDS_PRICE_PATTERNS = (
+    re.compile(r"(?<![\d.,])(\d{2}(?:[.,]\d+)?)\s*(?:ми[ңн]\s+сом|[кk]\s+сом)\b", re.I),
     re.compile(
         r"(?:аренд(?:а|ная\s+плата)|оплата|цена|стоимость(?:\s+аренды)?|квартплата|баасы)"
         r"\s*[:—–+\-]?\s*(?:от\s*)?(\d{1,3}(?:[.,]\d+)?)\s*тыс(?:яч[аи]?)?\.?\b",
@@ -192,6 +193,9 @@ def _telegram_phone(text: str) -> str | None:
 
 
 def _telegram_rooms(text: str) -> str | None:
+    kyrgyz = re.search(r"\b([12])\s*[-‑–—]?\s*б[өо]лм[өо](?:л[үүу]+)?\b", text, re.I)
+    if kyrgyz:
+        return kyrgyz.group(1)
     if re.search(r"\b(?:однокомнатн\w*|однушк\w*)\b", text, re.I):
         return "1"
     if re.search(r"\bстуди(?:я|ю|и)\b", text, re.I):

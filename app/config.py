@@ -160,6 +160,8 @@ OWNER_ROOM_ROUTES = tuple(
     for low, high in ((25000, 29999), (30000, 34999), (35000, 39999), (40000, RENT_MAX_PRICE))
     for room in ("1-bedroom", "studio")
 )
+# The 25–30k mixed band already exists in the base discovery plan.
+EXTRA_ROOM_ROUTES = tuple(route.replace("/owner?", "?") for route in OWNER_ROOM_ROUTES[2:])
 OWNER_AREA_ROUTES = tuple(
     f"{_OWNER_ROOM_BASE}{room}/{district}/owner?price[from]={low}&price[to]={high}"
     for district in INVENTORY_PRIORITY_DISTRICTS
@@ -198,7 +200,7 @@ INVENTORY_SEARCH_URLS: tuple[str, ...] = (
       for district in INVENTORY_PRIORITY_DISTRICTS
       for room in ("studio", "1-bedroom")
       for low, high in ((25000, 34999), (35000, RENT_MAX_PRICE))),
-    *OWNER_ROOM_ROUTES, *OWNER_AREA_ROUTES,
+    *OWNER_ROOM_ROUTES, *OWNER_AREA_ROUTES, *EXTRA_ROOM_ROUTES,
     *(f"{_INVENTORY_BASE}agent/real-estate-agency?price[from]={low}&price[to]={high}"
       for low, high in ((25000,RENT_MAX_PRICE),(25000,27999),(28000,31999),(32000,35999),(36000,RENT_MAX_PRICE))),
 )

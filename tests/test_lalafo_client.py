@@ -288,8 +288,11 @@ def test_inventory_search_includes_studios_and_one_room():
         room_ids = {value for key,value in params if key.startswith("parameters[69]")}
         assert room_ids in ({"15496", "2773"}, {"15496"}, {"2773"})
         room_specific += len(room_ids) == 1
-    from app.config import INVENTORY_PRIORITY_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
-    assert room_specific == 4 + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + 64
+    from app.config import INVENTORY_PRIORITY_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES, EXTRA_ROOM_ROUTES
+    assert room_specific == 4 + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + 64 + 6
+    new = {tuple(LalafoClient._search_params(url, 1)) for url in EXTRA_ROOM_ROUTES}
+    assert len(new) == 6
+    assert new.isdisjoint(tuple(LalafoClient._search_params(url, 1)) for url in INVENTORY_SEARCH_URLS if url not in EXTRA_ROOM_ROUTES)
     queries = set()
     for url in OWNER_ROOM_ROUTES + OWNER_AREA_ROUTES:
         params = dict(LalafoClient._search_params(url, 1))

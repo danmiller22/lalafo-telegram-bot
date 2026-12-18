@@ -4,6 +4,7 @@ import random
 import time
 import uuid
 import httpx
+from socksio.exceptions import ProtocolError as SocksProtocolError
 from app.lalafo.client import LalafoClient
 from app.lalafo.parser import parse_detail_data
 
@@ -18,6 +19,7 @@ class PublicFeed:
         configured=[p.strip() for p in proxy_urls.split(",") if p.strip()]
         self.routes=[proxy] if proxy else configured or [None]
         self.route_index=0
+        self._clients = {}
         self.client=self.make_client()
 
     def make_client(self):
@@ -39,6 +41,7 @@ class PublicFeed:
                             raise RuntimeError('NoVerifiedLalafoRoute')
                         cached = (time.monotonic()+600, routes)
                         self._route_cache[self.proxy_urls] = cached
+                    self._verified_entry = cached
                     self.routes = list(cached[1])
                 await self.client.aclose()
                 self.client = self.make_client()
@@ -46,12 +49,15 @@ class PublicFeed:
                 await self.client.aclose()
                 raise
         return self
-    async def __aexit__(self,*args):await self.client.aclose()
+    async def __aexit__(self, *args):
+        for client in set(self._clients.values()) | {self.client}:
+            await client.aclose()
 
     async def get(self,path,params=None):
         for attempt in range(3):
             try:
-                response=await self.client.get('https://lalafo.kg'+path,params=params,
+                client = self.client
+                response=await client.get('https://lalafo.kg'+path,params=params,
                     headers={'request-id':str(uuid.uuid4())})
                 # In particular 403/429/security challenges must never trigger
                 # proxy/header rotation or third-party relay fallback.
@@ -61,13 +67,23 @@ class PublicFeed:
                     if not isinstance(data,dict):raise ValueError('InvalidPublicFeed')
                     return data
                 response.raise_for_status()
-            except (httpx.TransportError,httpx.HTTPStatusError) as exc:
+            except (httpx.TransportError, httpx.HTTPStatusError, SocksProtocolError) as exc:
                 if isinstance(exc,httpx.HTTPStatusError) and exc.response.status_code < 500:raise
-                if attempt==2:raise
-                if isinstance(exc,httpx.TransportError) and len(self.routes)>1:
-                    await self.client.aclose()
-                    self.route_index=(self.route_index+1)%len(self.routes)
-                    self.client=self.make_client()
+                if attempt == 2:
+                    # A dead route must be verified again next cycle. Do not
+                    # evict a newer verification by a concurrent collector.
+                    if (isinstance(exc, (httpx.TransportError, SocksProtocolError)) and self.verify_routes
+                            and self._route_cache.get(self.proxy_urls) is getattr(self, "_verified_entry", None)):
+                        self._route_cache.pop(self.proxy_urls, None)
+                    if isinstance(exc, SocksProtocolError):
+                        raise httpx.ProxyError("SOCKS protocol error") from exc
+                    raise
+                if (isinstance(exc, (httpx.TransportError, SocksProtocolError))
+                        and len(self.routes) > 1 and self.client is client):
+                    # Concurrent detail reads may still use the previous client.
+                    self._clients[self.route_index] = client
+                    self.route_index = (self.route_index + 1) % len(self.routes)
+                    self.client = self._clients.get(self.route_index) or self.make_client()
                 await asyncio.sleep((2**attempt)+random.random())
 
     async def search(self,route,page=1):
