@@ -202,7 +202,7 @@ async def test_explicit_three_hour_schedule_survives_the_first_day(repositories)
     from app.promotions import THREE_HOUR_REPEAT_PREFIX, register_requested
 
     apartments, _, sessions = repositories
-    selected = await apartments.upsert_discovered(make_ad(lalafo_id=118637604))
+    selected = await apartments.upsert_discovered(make_ad(lalafo_id=116860070, price=40000))
     regular = await apartments.upsert_discovered(make_ad(lalafo_id=990011))
     for ad in (selected, regular):
         await apartments.mark_published(ad.id, chat_id=1, message_id=ad.id, acknowledged_at=START)
@@ -219,3 +219,21 @@ async def test_explicit_three_hour_schedule_survives_the_first_day(repositories)
         due, _ = await promotion_work(session, now=tomorrow, day_start=tomorrow,
                                       day_end=tomorrow + timedelta(hours=21))
     assert [ad.id for _, ad in due] == [selected.id]
+
+
+@pytest.mark.asyncio
+async def test_selected_center_repeat_on_native_scheduler_tick(repositories):
+    from app.inventory import InventoryRepository
+    from app.models import LalafoAutoReplyMeta
+    from app.promotions import THREE_HOUR_REPEAT_PREFIX, register_requested
+    apartments, _, sessions = repositories
+    a = await apartments.upsert_discovered(make_ad(lalafo_id=119103349, district="Восток-5 мкр", price=37000))
+    await apartments.mark_published(a.id, chat_id=1, message_id=7, acknowledged_at=START)
+    async with sessions.begin() as session:
+        await register_requested(session, a, now=START)
+        session.add(LalafoAutoReplyMeta(key=THREE_HOUR_REPEAT_PREFIX + str(a.id), value=str(a.lalafo_id)))
+    inv = InventoryRepository(sessions)
+    assert not await inv.claim_due(now=START+timedelta(minutes=179), lane='ordinary')
+    item = await inv.claim_due(now=START+timedelta(hours=3), lane='ordinary')
+    assert item and item.apartment_id == a.id
+    assert not await inv.claim_due(now=START+timedelta(hours=3), lane='central')

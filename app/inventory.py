@@ -24,7 +24,7 @@ from app.listing_quality import central_location_rank, district_priority, price_
 from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, seller_policy_eligible
 from app.telegram.formatting import is_supported_source
 from app.shared_housing import SHARED_ROOMS, SHARED_MIN_PRICE, SHARED_MAX_PRICE
-from app.promotions import publications_in_window, queue_due_promotions, REQUESTED_WINDOW_PREFIX
+from app.promotions import publications_in_window, queue_due_promotions, REQUESTED_WINDOW_PREFIX, PUBLIC_REPEAT_PRICES
 from app.seller_mix import REALTOR_BASE_PERCENT
 
 
@@ -1144,7 +1144,9 @@ class InventoryRepository:
             publication_times = [as_utc(row.published_at) for row in day_publications]
             if latest_queue_publication is not None:
                 publication_times.append(as_utc(latest_queue_publication))
-            published_today = len(day_publications)
+            # External repeats also consume the shared daily cap.
+            all_sent = await publications_in_window(session, day_start, day_end)
+            published_today = len(all_sent)
             published_owners = sum(row.seller_type == "owner" for row in day_publications)
             published_realtors = sum(row.seller_type == "realtor" for row in day_publications)
             expected_by_now = publication_slots_due(now)
@@ -1185,7 +1187,7 @@ class InventoryRepository:
                         Apartment.source_description,
                         Apartment.active,
                         Apartment.availability_status,
-                        Apartment.phone,
+                        Apartment.phone, Apartment.lalafo_id,
                     )
                     .join(Apartment)
                     .where(
@@ -1230,7 +1232,9 @@ class InventoryRepository:
                               and not row[4].startswith(REQUESTED_WINDOW_PREFIX)]
             if lane:
                 due_rows = [row for row in due_rows if
-                            is_central_batch_location(row[1]) == (lane == "central")]
+                            is_central_batch_location(row[1]) == (lane == "central")
+                            or (lane == "ordinary" and row[4].startswith(REQUESTED_WINDOW_PREFIX)
+                                and row[10] in PUBLIC_REPEAT_PRICES)]
             if not requested_only and only_apartment_ids is None and all_due_owners and not any(
                     row[2] == "owner" or row[4].startswith(REQUESTED_WINDOW_PREFIX) for row in due_rows):
                 if lane == "central":

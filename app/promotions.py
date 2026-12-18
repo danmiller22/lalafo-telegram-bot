@@ -10,7 +10,13 @@ from app.models import Apartment, ApartmentInventoryQueue, LalafoAutoReplyMeta, 
 DAILY_REQUESTED_CARD_LIMIT = 2
 REQUESTED_CARD_GAP = timedelta(hours=48)
 THREE_HOUR_REPEAT_PREFIX = 'requested_3h:'
-THREE_HOUR_REPEAT_GAP = timedelta(hours=48)
+THREE_HOUR_REPEAT_GAP = timedelta(hours=3)
+# Apply the exception only to the two explicitly requested batches.
+PUBLIC_REPEAT_PRICES = {
+    116992102: 32000, 119103349: 37000, 118866024: 40000,
+    119085832: 36000, 118911376: 45000, 116860070: 40000,
+    48783779: 43000, 114595023: 40000, 118859955: 33000,
+}
 REQUESTED_WINDOW_PREFIX = 'requested-card:'
 EXTERNAL_REPEAT_RECEIPT_PREFIX = 'external_2h:'
 
@@ -115,7 +121,11 @@ async def register_requested(session, apartment, *, now):
 async def requested_repeat_gap(sessions, apartment_id):
     async with sessions() as session:
         marker = await session.get(LalafoAutoReplyMeta, THREE_HOUR_REPEAT_PREFIX + str(apartment_id))
-    return THREE_HOUR_REPEAT_GAP if marker else REQUESTED_CARD_GAP
+        apartment = await session.get(Apartment, apartment_id) if marker else None
+        if (apartment and marker.value == str(apartment.lalafo_id)
+                and apartment.lalafo_id in PUBLIC_REPEAT_PRICES):
+            return THREE_HOUR_REPEAT_GAP
+    return REQUESTED_CARD_GAP
 
 
 async def promotion_work(session, *, now, day_start, day_end):
@@ -124,7 +134,11 @@ async def promotion_work(session, *, now, day_start, day_end):
     bindings = await managed_bindings(session)
     continuous_ids = [key for key, value in bindings.items()
                       if value.get('repeat_every_hours') == 3 and value.get('repeat_while_active') is True]
-    repeat_keys = await session.scalars(select(LalafoAutoReplyMeta.key).where(
+    repeat_keys = await session.scalars(select(LalafoAutoReplyMeta.key).join(
+        Apartment, LalafoAutoReplyMeta.key == THREE_HOUR_REPEAT_PREFIX + cast(Apartment.id, String)
+    ).where(
+        LalafoAutoReplyMeta.value == cast(Apartment.lalafo_id, String),
+        Apartment.lalafo_id.in_(PUBLIC_REPEAT_PRICES),
         LalafoAutoReplyMeta.key.startswith(THREE_HOUR_REPEAT_PREFIX, autoescape=True)
     ))
     public_repeat_ids = {int(key.removeprefix(THREE_HOUR_REPEAT_PREFIX)) for key in repeat_keys}
