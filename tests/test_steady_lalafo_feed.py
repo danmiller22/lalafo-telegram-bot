@@ -542,3 +542,45 @@ async def test_hosted_cooldown_does_not_block_other_sources(repositories):
     assert not await claim_cycle(sessions, "primary_feed", version=10)
     assert await claim_cycle(sessions, "telegram_feed")
     assert await claim_cycle(sessions, "cloud_owner_feed")
+
+
+@pytest.mark.asyncio
+async def test_hosted_connection_recovery_and_bounded_outage(monkeypatch):
+    import httpx
+    from unittest.mock import AsyncMock
+    from app.lalafo.public_feed import PublicFeed
+    monkeypatch.setattr(PublicFeed, "_route_cache", {})
+    monkeypatch.setattr("scripts.select_lalafo_proxy.find_working_proxies", AsyncMock(return_value=[None]))
+    monkeypatch.setattr("app.lalafo.public_feed.asyncio.sleep", AsyncMock())
+    async with PublicFeed(verify_routes=True) as feed:
+        assert feed.client.timeout.connect == 10
+        reply = httpx.Response(200, json={"items": []}, request=httpx.Request("GET","https://lalafo.kg/"))
+        get = AsyncMock(side_effect=[httpx.ConnectTimeout("test"), reply])
+        monkeypatch.setattr(feed.client, "get", get)
+        assert await feed.get("/test") == {"items": []}
+        assert (feed.transport_retries, feed.recovered_reads) == (1, 1)
+        get = AsyncMock(side_effect=httpx.ConnectTimeout("outage"))
+        monkeypatch.setattr(feed.client, "get", get)
+        for _ in range(2):
+            with pytest.raises(httpx.ConnectTimeout):
+                await feed.get("/test")
+        with pytest.raises(httpx.ConnectError):
+            await feed.get("/test")
+        assert get.await_count == 6
+
+
+@pytest.mark.asyncio
+async def test_interrupted_scan_only_releases_own_lease(repositories):
+    from app.rental_feed import release_cancelled_scan
+    _, _, sessions = repositories
+    assert await claim_cycle(sessions, "primary_feed")
+    async with sessions() as session:
+        started = (await session.get(RentalFeedState, "primary_feed")).value["last_started_at"]
+    await release_cancelled_scan(sessions, "primary_feed", "older", [1, 2])
+    assert not await claim_cycle(sessions, "primary_feed")
+    await release_cancelled_scan(sessions, "primary_feed", started, [2, 3])
+    assert await claim_cycle(sessions, "primary_feed")
+    async with sessions() as session:
+        state = (await session.get(RentalFeedState, "primary_feed")).value
+        assert state["owner_cursor"] == [2, 3]
+        assert not state["owner_sweep_complete"]

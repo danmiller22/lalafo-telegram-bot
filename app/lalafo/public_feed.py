@@ -20,12 +20,16 @@ class PublicFeed:
         self.routes=[proxy] if proxy else configured or [None]
         self.route_index=0
         self._clients = {}
+        self.transport_retries = 0
+        self.recovered_reads = 0
+        self._failed_reads = 0
         self.client=self.make_client()
 
     def make_client(self):
         from scripts.select_lalafo_proxy import HEADERS
         headers = {**HEADERS, 'user-hash': str(uuid.uuid4())}
-        return httpx.AsyncClient(timeout=httpx.Timeout(10,connect=5),proxy=self.routes[self.route_index],
+        return httpx.AsyncClient(timeout=httpx.Timeout(10, connect=10 if self.verify_routes else 5),
+            limits=httpx.Limits(max_keepalive_connections=5, keepalive_expiry=30),proxy=self.routes[self.route_index],
             follow_redirects=False,headers=headers)
 
     async def __aenter__(self):
@@ -54,22 +58,31 @@ class PublicFeed:
             await client.aclose()
 
     async def get(self,path,params=None):
+        # Only hosted reads use the breaker. Never spend the whole sweep retrying
+        # every detail through an unavailable connection.
         for attempt in range(3):
+            if self.verify_routes and self._failed_reads >= 2:
+                raise httpx.ConnectError("Hosted feed temporarily unavailable")
             try:
                 client = self.client
                 response=await client.get('https://lalafo.kg'+path,params=params,
                     headers={'request-id':str(uuid.uuid4())})
+                self._failed_reads = 0
                 # In particular 403/429/security challenges must never trigger
                 # proxy/header rotation or third-party relay fallback.
                 if response.status_code < 500:
                     response.raise_for_status()
                     data=response.json()
                     if not isinstance(data,dict):raise ValueError('InvalidPublicFeed')
+                    if attempt:
+                        self.recovered_reads += 1
                     return data
                 response.raise_for_status()
             except (httpx.TransportError, httpx.HTTPStatusError, SocksProtocolError) as exc:
                 if isinstance(exc,httpx.HTTPStatusError) and exc.response.status_code < 500:raise
                 if attempt == 2:
+                    if isinstance(exc, (httpx.TransportError, SocksProtocolError)):
+                        self._failed_reads += 1
                     # A dead route must be verified again next cycle. Do not
                     # evict a newer verification by a concurrent collector.
                     if (isinstance(exc, (httpx.TransportError, SocksProtocolError)) and self.verify_routes
@@ -78,6 +91,8 @@ class PublicFeed:
                     if isinstance(exc, SocksProtocolError):
                         raise httpx.ProxyError("SOCKS protocol error") from exc
                     raise
+                if isinstance(exc, (httpx.TransportError, SocksProtocolError)):
+                    self.transport_retries += 1
                 if (isinstance(exc, (httpx.TransportError, SocksProtocolError))
                         and len(self.routes) > 1 and self.client is client):
                     # Concurrent detail reads may still use the previous client.

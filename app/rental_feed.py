@@ -127,6 +127,15 @@ async def finish_cycle(sessions,key,result,*,error=None):
         else:session.add(RentalFeedState(key=key,value=value))
 
 
+async def release_cancelled_scan(sessions, key, started, cursor):
+    # A deployment can cancel a read midway. Only release our own lease.
+    async with sessions.begin() as session:
+        row = await session.get(RentalFeedState, key, with_for_update=True)
+        if row and row.value.get("state") == "running" and row.value.get("last_started_at") == started:
+            row.value = {**row.value, "state": "interrupted", "lease_until": None,
+                         "owner_cursor": cursor, "owner_sweep_complete": False}
+
+
 async def refill(runtime, *, central_only=False):
     settings=runtime.workflow_data['settings']
     apartments=runtime.workflow_data['apartments']
@@ -136,10 +145,11 @@ async def refill(runtime, *, central_only=False):
     key = "central_feed" if central_only else "primary_feed"
     interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
-    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 10):
+    if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 11):
         return
     async with sessions() as session:
         previous = await session.get(RentalFeedState, key)
+        started = previous.value['last_started_at']
         page_start = int(previous.value.get('next_page', 1))
         source_cycle = int(previous.value.get('source_cycle', 0))
     # The eight disjoint citywide queries cover both room types at every price.
@@ -149,6 +159,11 @@ async def refill(runtime, *, central_only=False):
     sweep_done = False
     stored=owners_stored=pages=details=page_errors=detail_errors=0
     queued = before
+    source = None
+
+    def network_stats():
+        return {"transport_retries": getattr(source, "transport_retries", 0),
+                "recovered_reads": getattr(source, "recovered_reads", 0)}
     try:
         async with sessions.begin() as session:
             await daily_medians(session)
@@ -208,6 +223,7 @@ async def refill(runtime, *, central_only=False):
                 async with asyncio.timeout(360):
                     # Alternate page depths durably; repeated IDs are cached in DB.
                     last_page_error = None
+                    consecutive_errors = 0
                     supplemental_pages = 0
                     while search_plan:
                         route, page = search_plan.popleft()
@@ -222,11 +238,13 @@ async def refill(runtime, *, central_only=False):
                         except (httpx.TransportError, httpx.HTTPStatusError) as exc:
                             if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
                                 raise
-                            if sweeping:
+                            page_errors += 1
+                            consecutive_errors += 1
+                            if sweeping or consecutive_errors >= 2:
                                 raise
                             last_page_error = exc
-                            page_errors += 1
                             continue
+                        consecutive_errors = 0
                         if not isinstance(raw_page.get('items'),list):raise ValueError('InvalidSearchFeed')
                         pages+=1
                         raw_items=[]
@@ -287,13 +305,15 @@ async def refill(runtime, *, central_only=False):
         await finish_cycle(sessions, key, {
             'owner_cursor': retry_cursor or cursor, 'owner_sweep_complete': sweep_done,
             'stored': stored, 'owners_stored': owners_stored, 'search_pages': pages, 'detail_requests': details, 'page_errors': page_errors, 'detail_errors': detail_errors,
-            'dispatch_exit_code': dispatch_result, **dispatch_stats,
+            'dispatch_exit_code': dispatch_result, **dispatch_stats, **network_stats(),
             'next_page': page_start if queued >= 40 and not central_only else (1 if page_start >= 30 else page_start + 1),
             'source_cycle': source_cycle + 1,
         }, error="CentralDispatchFailed" if dispatch_result else "OwnerDetailIncomplete" if retry_cursor else None)
-    except asyncio.CancelledError:raise
+    except asyncio.CancelledError:
+        await release_cancelled_scan(sessions, key, started, retry_cursor or cursor)
+        raise
     except Exception as exc:
-        await finish_cycle(sessions,key,{'owner_cursor':retry_cursor or cursor,'owner_sweep_complete':sweep_done,'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
+        await finish_cycle(sessions,key,{**network_stats(),'owner_cursor':retry_cursor or cursor,'owner_sweep_complete':sweep_done,'stored':stored,'owners_stored':owners_stored,'search_pages':pages,'detail_requests':details,'page_errors':page_errors,'detail_errors':detail_errors,'next_page':page_start if queued >= 40 else (1 if page_start >= 30 else page_start+1),'source_cycle': source_cycle + 1},error=(type(exc).__name__ + (':HTTP'+str(exc.response.status_code) if isinstance(exc, httpx.HTTPStatusError) else '')))
         logger.error('Hosted Lalafo refill failed: %s',type(exc).__name__)
 
 
