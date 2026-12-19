@@ -120,11 +120,11 @@ async def send_original(runtime,ad, *, repeat_after=timedelta(hours=48)):
                 'message_id':message.message_id,'chat_id':settings.telegram_group_id}
             row=await session.get(ApartmentInventoryQueue,queue_id)
             row.status='published';row.published_at=now
-            session.add(LalafoAutoReplyMeta(key=external_repeat_receipt_key(settings.telegram_group_id,message.message_id),value='hosted-profile-original'))
             from app.promotions import record_delivery
             from app.telegram.keyboards import APARTMENT_KEYBOARD_VERSION
             live=await session.get(Apartment,apartment.id,with_for_update=True)
             if live.telegram_message_id and live.telegram_chat_id and live.published_at:
+                session.add(LalafoAutoReplyMeta(key=external_repeat_receipt_key(settings.telegram_group_id,message.message_id),value='hosted-profile-original'))
                 await record_delivery(session,live,chat_id=live.telegram_chat_id,
                     message_id=live.telegram_message_id,published_at=live.published_at)
             await record_delivery(session,live,chat_id=settings.telegram_group_id,

@@ -4,6 +4,7 @@ from html import escape
 
 from aiogram.types import LinkPreviewOptions
 
+from app.public_sources import PREFIXES as PUBLIC_SITE_PREFIXES
 from app.lalafo.models import LalafoAd
 from app.models import Apartment
 from app.location import public_location
@@ -59,6 +60,7 @@ def is_supported_source(ad: LalafoAd | Apartment) -> bool:
     return url.startswith((
         "https://lalafo.kg/",
         "https://www.lalafo.kg/",
+        *PUBLIC_SITE_PREFIXES,
         "https://t.me/",
         "manual://telegram/",
     ))

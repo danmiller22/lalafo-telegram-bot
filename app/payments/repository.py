@@ -592,6 +592,7 @@ class ApartmentRepository:
     async def mark_published(
         self, apartment_id: int, *, chat_id: int, message_id: int,
         promote_requested: bool = False,
+        requested_repeat: bool = False,
         acknowledged_at: datetime | None = None,
         archived: bool = False,
     ) -> Apartment:
@@ -612,7 +613,16 @@ class ApartmentRepository:
                 return apartment
             if promote_requested:
                 await register_requested(session, apartment, now=now)
-            if promote_requested or await session.get(RequestedCardPromotion, apartment_id) is not None:
+            repeat = requested_repeat and apartment.published_at is not None and apartment.lalafo_id > 0
+            if repeat:
+                from app.models import LalafoAutoReplyMeta
+                from app.promotions import external_repeat_receipt_key
+                if apartment.telegram_message_id and apartment.telegram_chat_id:
+                    await record_delivery(session, apartment, chat_id=apartment.telegram_chat_id,
+                                          message_id=apartment.telegram_message_id, published_at=apartment.published_at)
+                session.add(LalafoAutoReplyMeta(key=external_repeat_receipt_key(chat_id, message_id),
+                                                 value="requested-lalafo-repeat"))
+            if repeat or promote_requested or await session.get(RequestedCardPromotion, apartment_id) is not None:
                 added = await record_delivery(session, apartment, chat_id=chat_id,
                                               message_id=message_id, published_at=now)
                 if not added:

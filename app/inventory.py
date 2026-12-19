@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import load_only
 
+from app.public_sources import PREFIXES as PUBLIC_SITE_PREFIXES
 from app.models import (
     Apartment,
     ApartmentDiscoveryRun,
@@ -30,7 +31,7 @@ from app.seller_mix import REALTOR_BASE_PERCENT
 
 BISHKEK = ZoneInfo("Asia/Bishkek")
 ALLOWED_ROOMS = frozenset(PUBLIC_ROOMS)
-CENTRAL_DAILY_SHARE = 1.0
+CENTRAL_DAILY_SHARE = 0.8
 
 
 def _room_mix_score(room: str | None, counts: dict[str, int]) -> tuple[int, int]:
@@ -38,8 +39,8 @@ def _room_mix_score(room: str | None, counts: dict[str, int]) -> tuple[int, int]
     return (counts.get(room, 0) * (1 if room == "1" else 2), 0 if room == "1" else 1)
 
 REALTOR_STOCK_RESERVE_SHARE = 0.0
-MIN_PUBLICATIONS_PER_DAY = 100
-MAX_PUBLICATIONS_PER_DAY = 120
+MIN_PUBLICATIONS_PER_DAY = 60
+MAX_PUBLICATIONS_PER_DAY = 65
 # The daily target is chosen once per Bishkek date, then split across the two
 # discovery periods so retries cannot increase the day's publication volume.
 # Realtors may fill missing whole-apartment supply after ordinary authors.
@@ -48,7 +49,7 @@ MAX_NON_OWNERS_PER_DAY = MAX_PUBLICATIONS_PER_DAY
 TARGET_NON_OWNERS_PER_PERIOD = 0
 # Ordinary daily slots are fresh-only. Managed promotions have their own
 # explicitly requested repeat schedule and do not turn an old card into new.
-REPOST_AFTER_HOURS = 48
+REPOST_AFTER_HOURS = 7 * 24
 MAX_REPOSTS_PER_PERIOD = 0
 MAX_FRESH_STOCK_LOAD = 600
 HISTORICAL_STOCK_DAYS = 30
@@ -63,7 +64,7 @@ DISCOVERY_PERIOD_TARGET = (MAX_PUBLICATIONS_PER_DAY + 1) // 2
 PUBLICATION_SPACING_MINUTES = 21 * 60 / MAX_PUBLICATIONS_PER_DAY
 MIN_PUBLICATION_GAP_MINUTES = 10
 INVENTORY_CLAIM_LOCK_ID = 731_290_512
-PUBLICATION_POLICY_VERSION = "publication-110-verified-reserve-v35"
+PUBLICATION_POLICY_VERSION = "publication-65-weekly-v36"
 # Two equal 10.5-hour periods cover 05:00 through 02:00 the next day.
 PUBLICATION_PERIOD_MINUTES = 630
 
@@ -88,7 +89,7 @@ def publication_window_open(now: datetime) -> bool:
 
 
 def publication_slots_due(now: datetime) -> int:
-    """Count elapsed daily slots, including requested cards in the same pace."""
+    """Count elapsed ordinary slots in the Bishkek publication window."""
     start = publication_day_start(now).astimezone(timezone.utc)
     elapsed = (as_utc(now) - start).total_seconds()
     return min(MAX_PUBLICATIONS_PER_DAY, max(0, int(elapsed // (PUBLICATION_SPACING_MINUTES * 60)) + 1))
@@ -249,6 +250,7 @@ def _supported_source_filter():
     return or_(
         Apartment.source_url.like("https://lalafo.kg/%"),
         Apartment.source_url.like("https://www.lalafo.kg/%"),
+        and_(Apartment.lalafo_id < 0, or_(*(Apartment.source_url.startswith(prefix) for prefix in PUBLIC_SITE_PREFIXES))),
         and_(Apartment.lalafo_id < 0, or_(False, *(
             telegram_url.startswith(prefix, autoescape=True)
             for prefix in _telegram_source_prefixes()
@@ -280,12 +282,13 @@ def _pick_for_window(
             district = normalized_district(item.district) or "unknown"
             bucket = price_bucket(item.price)
             return (
+                getattr(item, "publication_status", "discovered") == "published",
+                district_counts.get(district, 0) // 2,
                 central_location_rank(item.district),
                 _seller_type(item) == "realtor",
                 value_rank(item.price, item.rooms, item.district, medians or {}),
                 rental_value_band(item.price, item.rooms, getattr(item, "source_description", None)),
                 item.price,
-                getattr(item, "publication_status", "discovered") == "published",
                 district_priority(item.district) == 0,
                 _seller_type(item) == "realtor" and item.rooms != "1",
                 *_room_mix_score(item.rooms, room_counts),
@@ -294,7 +297,6 @@ def _pick_for_window(
                 -district_priority(item.district),
                 item.price > 35_000,
                 price_counts.get(bucket, 0),
-                district_counts.get(district, 0),
                 room_counts.get(item.rooms, 0),
                 room_rank,
                 *base,
@@ -342,7 +344,7 @@ def plan_period(
         and not is_excluded_agency(item)
         and (
             (getattr(item, "lalafo_id", item.id) > 0 and item.source_url.startswith(("https://lalafo.kg/", "https://www.lalafo.kg/")))
-            or (getattr(item, "lalafo_id", item.id) < 0 and item.source_url.casefold().startswith(telegram_prefixes))
+            or (getattr(item, "lalafo_id", item.id) < 0 and item.source_url.casefold().startswith((*telegram_prefixes, *PUBLIC_SITE_PREFIXES)))
         )
         and is_supported_source(item)
         and seller_policy_eligible(
@@ -384,8 +386,15 @@ def plan_period(
     if owner_limit is None:
         owner_limit = target_count
     ordinary_budget = min(available["owner"], max(0, owner_limit), target_count)
-    # Use all available owners first; agents fill only the remaining slots.
+    # Never let a previously published card take a fresh slot for the same seller type.
     agents = min(available["realtor"], max(0, non_owner_limit), target_count - ordinary_budget)
+    for seller, budget in (("owner", ordinary_budget), ("realtor", agents)):
+        fresh_count = sum(_seller_type(ad) == seller and getattr(ad, "published_at", None) is None
+                          for ad in apartments)
+        if fresh_count >= budget:
+            for pool in (central_pool, other_pool):
+                pool[:] = [ad for ad in pool if _seller_type(ad) != seller or getattr(ad, "published_at", None) is None]
+    # Use all available owners first; agents fill only the remaining slots.
     ordinary_budget = min(available["owner"], target_count - agents)
     seller_remaining = {"owner": available["owner"], "unknown": 0,
                         "realtor": agents, "_ordinary": ordinary_budget}
@@ -530,6 +539,7 @@ class InventoryRepository:
             select(func.count()).select_from(ApartmentInventoryQueue).where(
                 ApartmentInventoryQueue.status.in_(("queued", "publishing")),
                 ApartmentInventoryQueue.scheduled_at >= start,
+                ~ApartmentInventoryQueue.window_key.startswith(REQUESTED_WINDOW_PREFIX),
                 ApartmentInventoryQueue.scheduled_at < period,
             )
         ) or 0)
@@ -893,15 +903,16 @@ class InventoryRepository:
             )))).all())
             reserve_seen = [ad for ad in published if ad.published_at is None
                             or as_utc(ad.published_at) > now - timedelta(hours=REPOST_AFTER_HOURS)]
-            published_index = ListingIndex(reserve_seen)
-            fresh_stock = [item for item in fresh_stock if not published_index.contains(item)]
-            reserve_seen.extend(fresh_stock)
-            unique_reserve = []
-            for item in historical_stock:
-                if not ListingIndex(reserve_seen).contains(item):
-                    unique_reserve.append(item)
-                    reserve_seen.append(item)
-            historical_stock = unique_reserve
+            # Dedupe within this batch and across sites, including queued ads.
+            reserved_ads = (await session.scalars(select(Apartment).where(
+                Apartment.id.in_(active_queue_ids)))).all()
+            index = ListingIndex([*reserve_seen, *reserved_ads])
+            unique_stock = []
+            for item in sorted(fresh_stock + historical_stock,
+                               key=lambda ad: (ad.seller_type != "owner", ad.published_at is not None)):
+                if not index.contains(item):
+                    unique_stock.append(item)
+                    index.add(item)
             chooser = rng or random.SystemRandom()
             period_target, period_central_target = period_publication_targets(period)
             period_target = await self._period_stock_target(session, now)
@@ -925,7 +936,7 @@ class InventoryRepository:
             from app.rental_market import daily_medians
             medians = await daily_medians(session, now=now)
             planned = plan_period(
-                fresh_stock + historical_stock,
+                unique_stock,
                 medians=medians,
                 period_start=period,
                 non_owner_limit=remaining_non_owners,
@@ -1029,13 +1040,13 @@ class InventoryRepository:
             return None
         from app.rental_market import daily_medians, value_rank
         medians = await daily_medians(session,now=now)
-        q, a = min(valid, key=lambda row:(row[1].seller_type != "owner",
+        q, a = min(valid, key=lambda row:(row[1].seller_type != "owner", row[1].published_at is not None,
             central_location_rank(row[1].district),value_rank(row[1].price,row[1].rooms,row[1].district,medians),row[1].price))
         q.scheduled_at = now
         q.window_key = f"{discovery_period_start(now).strftime('%Y%m%dT%H')}-two-hour-batches"
         await session.flush()
         return (q.id,a.district,a.seller_type,a.price,q.window_key,a.rooms,a.source_description,
-                a.active,a.availability_status,a.phone)
+                a.active,a.availability_status,a.phone,a.lalafo_id,a.published_at)
 
     async def claim_due(
         self,
@@ -1144,19 +1155,14 @@ class InventoryRepository:
             publication_times = [as_utc(row.published_at) for row in day_publications]
             if latest_queue_publication is not None:
                 publication_times.append(as_utc(latest_queue_publication))
-            # External repeats also consume the shared daily cap.
-            all_sent = await publications_in_window(session, day_start, day_end)
-            published_today = len(all_sent)
+            published_today = len(day_publications)
             published_owners = sum(row.seller_type == "owner" for row in day_publications)
             published_realtors = sum(row.seller_type == "realtor" for row in day_publications)
             expected_by_now = publication_slots_due(now)
-            # A rebuilt/overdue queue is not proof of a publication deficit.
-            # Ordinary requested promotions share this clock. Explicit two-hour
-            # Lalafo repeats have their own schedule and cannot exhaust it.
             last_sent = max(publication_times, default=None)
+            ordinary_full = published_today >= MAX_PUBLICATIONS_PER_DAY
+            ordinary_wait = ordinary_full or published_today >= expected_by_now
             if lane is None:
-                if published_today >= expected_by_now and now < next_publication_slot(now, published_today, last_sent):
-                    return None
                 if publication_times and last_sent > now - timedelta(minutes=MIN_PUBLICATION_GAP_MINUTES):
                     return None
             elif lane == "ordinary":
@@ -1166,9 +1172,7 @@ class InventoryRepository:
                     return None
             if lane is not None or expected_by_now - published_today >= 3:
                 eligible_until = max(eligible_until, (day_start_local + timedelta(hours=21)).astimezone(timezone.utc))
-            if published_today >= MAX_PUBLICATIONS_PER_DAY:
-                return None
-            reserved_promotions = await queue_due_promotions(
+            await queue_due_promotions(
                 session, now=now, day_start=day_start,
                 day_end=(day_start_local + timedelta(hours=21)).astimezone(timezone.utc),
                 managed_ids=only_apartment_ids if requested_only and only_apartment_ids else (),
@@ -1187,7 +1191,7 @@ class InventoryRepository:
                         Apartment.source_description,
                         Apartment.active,
                         Apartment.availability_status,
-                        Apartment.phone, Apartment.lalafo_id,
+                        Apartment.phone, Apartment.lalafo_id, Apartment.published_at,
                     )
                     .join(Apartment)
                     .where(
@@ -1228,6 +1232,11 @@ class InventoryRepository:
                     district=row[1],
                 )
             ]
+            # A first send always consumes an ordinary slot. Only previously
+            # published, explicitly scheduled Lalafo cards have a separate clock.
+            if ordinary_wait:
+                due_rows = [r for r in due_rows if r[4].startswith(REQUESTED_WINDOW_PREFIX)
+                            and r[10] > 0 and r[11] is not None]
             all_due_owners = [row for row in due_rows if row[2] == "owner"
                               and not row[4].startswith(REQUESTED_WINDOW_PREFIX)]
             if lane:
@@ -1242,8 +1251,8 @@ class InventoryRepository:
                 due_rows = all_due_owners
             if not due_rows and not requested_only and only_apartment_ids is None:
                 borrowed = None
-                if published_today >= MAX_PUBLICATIONS_PER_DAY - reserved_promotions:
-                    reason = "slots_reserved_for_requested_cards"
+                if ordinary_wait:
+                    reason = "daily_limit_reached" if ordinary_full else "waiting_for_daily_slot"
                 elif lane is None and now < next_publication_slot(now, published_today, last_sent):
                     reason = "waiting_for_daily_slot"
                 else:
@@ -1259,12 +1268,6 @@ class InventoryRepository:
                     due_rows = [borrowed]
             if not due_rows:
                 return None
-            # Leave room for repeats that become due later today. They belong
-            # to the same daily plan, rather than being added above it.
-            if published_today >= MAX_PUBLICATIONS_PER_DAY - reserved_promotions:
-                due_rows = [row for row in due_rows if row[4].startswith(REQUESTED_WINDOW_PREFIX)]
-                if not due_rows:
-                    return None
             requested_rows = [row for row in due_rows if row[4].startswith(REQUESTED_WINDOW_PREFIX)]
             due_rows = requested_rows or due_rows
             # Use an available owner before any realtor fallback, then choose
@@ -1279,6 +1282,9 @@ class InventoryRepository:
                     if owner:
                         preferred_seller_rows = [owner]
             due_rows = preferred_seller_rows or due_rows
+            if not requested_rows:
+                fresh = [row for row in due_rows if row[11] is None]
+                due_rows = fresh or due_rows
             best_location = min(central_location_rank(row[1]) for row in due_rows)
             due_rows = [row for row in due_rows if central_location_rank(row[1]) == best_location]
             recent_prices = [row.price for row in day_publications if as_utc(row.published_at) <= now][:6]

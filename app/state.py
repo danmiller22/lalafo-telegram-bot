@@ -38,13 +38,14 @@ def same_listing(ad: LalafoAd, other: LalafoAd | object) -> bool:
         return True
     if ad.rooms != getattr(other, "rooms", None):
         return False
-    ad_district = normalized_district(ad.district)
-    other_district = normalized_district(getattr(other, "district", None))
-    if not ad_district or ad_district != other_district:
-        return False
     other_price = getattr(other, "price", None)
     if not isinstance(other_price, int):
         return False
+    ad_district = normalized_district(ad.district)
+    other_district = normalized_district(getattr(other, "district", None))
+    if not ad_district or ad_district != other_district:
+        return (ad.price == other_price and
+                len(_photo_keys(ad.photo_urls) & _photo_keys(getattr(other, "photo_urls", []) or [])) >= 2)
     same_contact = (
         ad.phone == getattr(other, "phone", None)
         and ad.price == other_price
@@ -74,6 +75,7 @@ class ListingIndex:
 
     def __init__(self, listings: Iterable[object]) -> None:
         self.ids: set[int] = set()
+        self.albums = defaultdict(set)
         self.contacts: dict[tuple, list[frozenset[str]]] = defaultdict(list)
         self.photos: dict[tuple, list[tuple[int, int, int]]] = defaultdict(list)
         for item in listings:
@@ -82,6 +84,8 @@ class ListingIndex:
     def add(self, item: object) -> None:
         self.ids.add(item.lalafo_id)
         district = normalized_district(item.district)
+        for key in _photo_keys(item.photo_urls or []):
+            self.albums[(item.rooms, item.price, key)].add(item.lalafo_id)
         if not district or not isinstance(item.price, int):
             return
         urls = item.photo_urls or []
@@ -94,6 +98,12 @@ class ListingIndex:
     def contains(self, ad: LalafoAd) -> bool:
         if ad.lalafo_id in self.ids:
             return True
+        matches = set()
+        for key in _photo_keys(ad.photo_urls or []):
+            ids = self.albums.get((ad.rooms, ad.price, key), ())
+            if not matches.isdisjoint(ids):
+                return True
+            matches.update(ids)
         district = normalized_district(ad.district)
         if not district:
             return False

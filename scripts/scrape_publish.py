@@ -96,13 +96,13 @@ SOURCE_MAX_POSTS_PER_RUN = 18
 SOURCE_PUBLISH_SPACING_SECONDS = 150
 SOURCE_MAX_SEARCH_PAGES = 30
 # Published apartments are terminal: every cycle must use fresh inventory.
-SOURCE_REPOST_AFTER_HOURS = 48
+SOURCE_REPOST_AFTER_HOURS = 7 * 24
 MAX_REPOSTS_PER_RUN = 18
 CENTRAL_BATCH_SHARE = 0.50
 OWNER_OTHER_BATCH_SHARE = 0.50
 MAX_CANDIDATE_POOL = 300
-# Discovery must retain enough unique stock for the 70-card daily schedule
-# and its 48-hour no-repeat window.
+# Discovery must retain enough unique stock for the 65-card daily schedule
+# and its seven-day no-repeat window.
 DISCOVERY_CANDIDATE_TARGET = MAX_CANDIDATE_POOL
 DISCOVERY_COLLECTION_BUDGET_SECONDS = 300
 # No time or stock is reserved for agents ahead of owner discovery.

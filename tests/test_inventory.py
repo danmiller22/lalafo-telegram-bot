@@ -26,8 +26,8 @@ from app.models import Apartment, ApartmentInventoryQueue
 from tests.helpers import make_ad
 
 
-def test_publication_schedule_uses_twelve_minute_36_second_slots() -> None:
-    assert PUBLICATION_SPACING_MINUTES == 12.6
+def test_publication_schedule_spans_21_hours() -> None:
+    assert PUBLICATION_SPACING_MINUTES == 21 * 60 / 65
 
 
 @pytest.mark.asyncio
@@ -120,7 +120,7 @@ async def test_refill_does_not_reserve_slots_for_already_published_cross_source_
     assert fresh.id in ids
 
 
-@pytest.mark.parametrize("hour,minute,expected", [(5,0,1),(5,15,2),(5,16,2),(20,0,72),(1,59,100)])
+@pytest.mark.parametrize("hour,minute,expected", [(5,0,1),(5,19,1),(5,20,2),(20,0,47),(1,59,65)])
 def test_daily_pace_spans_the_entire_bishkek_publication_window(hour, minute, expected):
     now = datetime(2026, 10, 15, hour, minute, tzinfo=BISHKEK)
     assert publication_slots_due(now) == expected
@@ -208,7 +208,7 @@ def _apartments(count: int, *, central: bool, start_id: int, owner: bool = True)
     ]
 
 
-def test_two_periods_plan_one_hundred_cards_from_five_until_two():
+def test_two_periods_plan_sixty_five_cards_from_five_until_two():
     stock = _apartments(220, central=True, start_id=1) + _apartments(
         200, central=False, start_id=300
     )
@@ -225,19 +225,19 @@ def test_two_periods_plan_one_hundred_cards_from_five_until_two():
     )
     all_items = first + second
     daily_target = daily_publication_target(first_start)
-    assert daily_target == 100
+    assert daily_target == 65
     assert len(all_items) == daily_target
     assert sum(item.apartment.seller_type == "realtor" for item in all_items) == 0
-    assert sum(item.apartment.seller_type == "owner" for item in all_items) == 100
+    assert sum(item.apartment.seller_type == "owner" for item in all_items) == 65
     # Balanced seller selection still preserves the requested central-area mix.
     assert sum(
         "золотой" in item.apartment.district.casefold() for item in all_items
-    ) == 100
+    ) == 52
     assert {item.apartment.rooms for item in all_items} == {"1", "studio"}
 
     times = [item.scheduled_at for item in all_items]
     assert times[0].astimezone(first_start.tzinfo) == first_start
-    assert times[-1].astimezone(first_start.tzinfo) == first_start + timedelta(minutes=12.6*99)
+    assert times[-1].astimezone(first_start.tzinfo) == first_start + timedelta(minutes=630 + 31 * PUBLICATION_SPACING_MINUTES)
     assert all(after > before for before, after in zip(times, times[1:]))
 
 
@@ -279,7 +279,7 @@ def test_agent_only_stock_fills_owner_shortage_within_period_cap():
 
     planned = plan_period(stock, period_start=period_start, rng=random.Random(9))
 
-    assert len(planned) == 50
+    assert len(planned) == 33
     assert all(row.apartment.seller_type == "realtor" for row in planned)
 
 
@@ -293,7 +293,7 @@ def test_single_owner_is_selected_with_realtor_backfill():
 
     planned = plan_period(stock, period_start=period_start, rng=random.Random(10))
 
-    assert len(planned) == 50
+    assert len(planned) == 32
     assert sum(p.apartment.seller_type == "owner" for p in planned) == 1
 
 
@@ -311,7 +311,7 @@ def test_healthy_owner_stock_does_not_require_realtor_allocation():
     assert any(item.apartment.seller_type == "owner" for item in planned)
     assert sum(item.apartment.seller_type == "realtor" for item in planned) == 0
     assert sum(is_central(item.apartment.district) for item in planned) == 0
-    assert central_count == 50
+    assert central_count == 26
 
 
 
@@ -332,10 +332,10 @@ def test_two_periods_use_owners_first_when_stock_suffices():
         rng=random.Random(22),
     )
 
-    assert len(first) == 50
-    assert len(second) == 50
+    assert len(first) == 33
+    assert len(second) == 32
     assert sum(item.apartment.seller_type == "realtor" for item in first + second) == 0
-    assert sum(item.apartment.seller_type == "owner" for item in first + second) == 100
+    assert sum(item.apartment.seller_type == "owner" for item in first + second) == 65
 
 
 
@@ -356,13 +356,13 @@ def test_daily_fallback_capacity_cannot_exceed_daily_plan():
     start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
     assert {
         daily_realtor_target(start + timedelta(days=offset)) for offset in range(4)
-    } == {100}
+    } == {65}
 
 
 
 
 def test_period_honors_remaining_daily_realtor_quota():
-    owners = _apartments(40, central=True, start_id=1)
+    owners = _apartments(29, central=True, start_id=1)
     realtors = _apartments(40, central=True, start_id=200, owner=False)
     period_start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
 
@@ -374,14 +374,14 @@ def test_period_honors_remaining_daily_realtor_quota():
         rng=random.Random(14),
     )
 
-    assert len(planned) == 44
+    assert len(planned) == 33
     assert sum(item.apartment.seller_type == "realtor" for item in planned) == 4
-    assert sum(item.apartment.seller_type == "owner" for item in planned) == 40
+    assert sum(item.apartment.seller_type == "owner" for item in planned) == 29
 
 
 
 
-def test_daily_target_is_fixed_at_one_hundred_cards():
+def test_daily_target_is_fixed_at_sixty_five_cards():
     period_start = datetime(2026, 9, 13, 5, tzinfo=timezone(timedelta(hours=6)))
 
     assert daily_publication_target(period_start) == daily_publication_target(
@@ -390,7 +390,7 @@ def test_daily_target_is_fixed_at_one_hundred_cards():
     assert {
         daily_publication_target(period_start + timedelta(days=offset))
         for offset in range(10)
-    } == {100}
+    } == {65}
 
 
 
@@ -547,7 +547,7 @@ async def test_late_period_carries_morning_deficit_with_catch_up_cadence(reposit
     apartments, _, sessions = repositories
     for index in range(60):
         await apartments.upsert_discovered(
-            make_ad(lalafo_id=20_000 + index, district="ЦУМ", rooms="1", owner_listing=True)
+            make_ad(lalafo_id=20_000 + index, phone=f"+996555{610000+index}", photo_urls=[f"https://img5.lalafo.com/unit{index}.jpeg"], source_url=f"https://lalafo.kg/bishkek/ads/example-id-{20_000 + index}", district="ЦУМ", rooms="1", owner_listing=True)
         )
     now = datetime(2026, 9, 23, 10, 0, tzinfo=timezone.utc)
 
@@ -1103,7 +1103,7 @@ async def test_stock_load_reserves_equal_shares_for_owners(repositories, monkeyp
     apartments, _, sessions = repositories
     for index in range(10):
         await apartments.upsert_discovered(make_ad(
-            lalafo_id=99300 + index, owner_listing=index < 6,
+            lalafo_id=99300 + index, phone=f"+996555{610000+index}", photo_urls=[f"https://img5.lalafo.com/unit{index}.jpeg"], source_url=f"https://lalafo.kg/bishkek/ads/example-id-{99300 + index}", owner_listing=index < 6,
             district="7 мкр" if index < 6 else "ЦУМ",
         ))
     inventory = InventoryRepository(sessions)
@@ -1144,7 +1144,7 @@ async def test_stock_load_uses_spare_category_capacity(repositories, monkeypatch
     apartments, _, sessions = repositories
     for index in range(6):
         await apartments.upsert_discovered(make_ad(
-            lalafo_id=99500 + index, owner_listing=owner,
+            lalafo_id=99500 + index, phone=f"+996555{610000+index}", photo_urls=[f"https://img5.lalafo.com/unit{index}.jpeg"], source_url=f"https://lalafo.kg/bishkek/ads/example-id-{99500 + index}", owner_listing=owner,
             district="7 мкр" if owner else "ЦУМ",
         ))
     now = discovery_period_start(datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -1239,7 +1239,7 @@ async def test_quiet_hours_never_claim_overdue_cards(repositories):
 async def test_late_refill_never_schedules_into_quiet_hours(repositories):
     apartments, _, sessions = repositories
     for index in range(8):
-        await apartments.upsert_discovered(make_ad(lalafo_id=201000+index))
+        await apartments.upsert_discovered(make_ad(lalafo_id=201000+index, phone=f"+996555{610000+index}", photo_urls=[f"https://img5.lalafo.com/unit{index}.jpeg"], source_url=f"https://lalafo.kg/bishkek/ads/example-id-{201000+index}"))
     now = datetime(2026,10,8,1,50,tzinfo=BISHKEK)
     assert await InventoryRepository(sessions).schedule_period(now=now) == 3
     async with sessions() as session:

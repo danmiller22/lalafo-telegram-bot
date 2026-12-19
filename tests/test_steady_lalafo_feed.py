@@ -15,8 +15,8 @@ from tests.helpers import make_ad
 
 
 def test_strict_feed_policy():
-    assert REPOST_AFTER_HOURS == 48
-    assert MAX_PUBLICATIONS_PER_DAY == 120
+    assert REPOST_AFTER_HOURS == 168
+    assert MAX_PUBLICATIONS_PER_DAY == 65
     settings=Settings()
     assert _valid(make_ad(),settings)[0]
     for changes in [dict(lalafo_id=115809037),dict(source_title='тел 0 (700) 014-496'),
@@ -134,14 +134,14 @@ async def test_access_block_is_not_retried_or_rotated():
         assert feed.route_index==0
 
 
-def test_one_hundred_slots_fit_the_window_and_regular_interval():
+def test_sixty_five_slots_fit_the_window_and_regular_interval():
     from app.inventory import BISHKEK, PUBLICATION_SPACING_MINUTES,randomized_period_times,publication_window_open
     import random
     start=datetime(2026,11,28,5,tzinfo=BISHKEK)
-    slots=randomized_period_times(start,count=100,rng=random.Random(1))
-    assert 10<=PUBLICATION_SPACING_MINUTES<=15
+    slots=randomized_period_times(start,count=65,rng=random.Random(1))
+    assert 19<=PUBLICATION_SPACING_MINUTES<=20
     assert all(publication_window_open(at) for at in slots)
-    assert all((b-a).total_seconds()==10.5*60 for a,b in zip(slots,slots[1:]))
+    assert all((b-a).total_seconds()==pytest.approx(21*3600/65) for a,b in zip(slots,slots[1:]))
 
 @pytest.mark.asyncio
 async def test_hosted_feed_fills_queue_without_external_ingest(repositories,monkeypatch):

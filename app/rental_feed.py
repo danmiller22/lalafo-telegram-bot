@@ -361,3 +361,29 @@ async def run_telegram_feed(runtime):
         except Exception as exc:
             logger.error("Hosted Telegram refill recovered: %s", type(exc).__name__)
         await asyncio.sleep(60)
+
+
+async def run_public_feed(runtime, *, key):
+    """Keep public site delays independent from the Lalafo and Telegram workers."""
+    from app.public_sources import sources
+    from scripts.collect_telegram_inventory import store_offers
+
+    repo = runtime.workflow_data["apartments"]
+    discover = sources()[key].discover
+    while True:
+        try:
+            if await claim_cycle(repo.sessions, key, interval=timedelta(minutes=30)):
+                report = {}
+                try:
+                    async with asyncio.timeout(150):
+                        ads = await discover(report)
+                        result = await store_offers(ads, runtime.workflow_data["settings"], repo,
+                                                    InventoryRepository(repo.sessions), report=report)
+                        report.update(result)
+                    await finish_cycle(repo.sessions, key, report, error=(
+                        "SourceUnavailable" if not report.get("sections_checked", report.get("pages_checked")) else None))
+                except Exception as exc:
+                    await finish_cycle(repo.sessions, key, report, error=type(exc).__name__)
+        except Exception as exc:
+            logger.warning("%s failed: %s", key, type(exc).__name__)
+        await asyncio.sleep(600)

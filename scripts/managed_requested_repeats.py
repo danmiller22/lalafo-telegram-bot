@@ -158,7 +158,7 @@ async def run():
             events = await publications_in_window(
                 session, start, start + timedelta(days=1), include_external_repeats=False)
             latest = await latest_delivery_time(session, events)
-        when = reservation_time(now, len(events), latest, catch_up=True)
+        when = reservation_time(now, 0 if ids else len(events), latest, catch_up=True)
         if when is None:
             print('MANAGED_REPEATS_WAITING_FOR_SLOT', flush=True)
             return 0
@@ -219,7 +219,7 @@ async def run():
                 session, start, start + timedelta(days=1), include_external_repeats=False)
             latest = await latest_delivery_time(session, current)
         gap = reservation_gap(datetime.now(timezone.utc), len(current), catch_up=True)
-        if len(current) >= MAX_PUBLICATIONS_PER_DAY or (latest and datetime.now(timezone.utc) - latest < timedelta(minutes=gap)):
+        if (len(current) >= MAX_PUBLICATIONS_PER_DAY and not (candidate and item.apartment.published_at)) or (latest and datetime.now(timezone.utc) - latest < timedelta(minutes=gap)):
             await inventory.finish_item(item.id, status='skipped', error='managed_slot_taken')
             item = None
             return 0

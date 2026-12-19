@@ -22,6 +22,12 @@ async def collect(settings, apartments, inventory, *, report=None) -> dict[str, 
         settings.telegram_source_channels, timeout=settings.http_timeout_seconds,
         max_age_hours=48, limit=600, pages_per_channel=None, report=report,
     )
+    return await store_offers(ads, settings, apartments, inventory, report=report)
+
+
+async def store_offers(ads, settings, apartments, inventory, *, report=None):
+    from app.state import ListingIndex
+    seen = ListingIndex([])
     published = await apartments.published_lalafo_ids([ad.lalafo_id for ad in ads])
     eligible_repeats = await apartments.repostable_lalafo_ids([ad.lalafo_id for ad in ads], after_hours=REPOST_AFTER_HOURS)
     duplicates = await apartments.duplicate_candidate_ids(ads,
@@ -37,9 +43,10 @@ async def collect(settings, apartments, inventory, *, report=None) -> dict[str, 
         if not valid:
             rejected[reason] += 1
             continue
-        if (ad.lalafo_id in published and ad.lalafo_id not in eligible_repeats) or ad.lalafo_id in duplicates:
+        if seen.contains(ad) or (ad.lalafo_id in published and ad.lalafo_id not in eligible_repeats) or ad.lalafo_id in duplicates:
             rejected["already_published_or_duplicate"] += 1
             continue
+        seen.add(ad)
         await apartments.upsert_discovered(ad)
         stored += 1
         owners_stored += int(ad.owner_listing and ad.seller_type == 'owner')
@@ -48,9 +55,9 @@ async def collect(settings, apartments, inventory, *, report=None) -> dict[str, 
         report["rejected"] = dict(rejected)
     queued = await inventory.schedule_period()
     result = {"fetched": len(ads), "stored": stored, "queued": queued}
-    logger.info("Independent Telegram inventory %s rejected=%s", result, dict(rejected))
+    logger.info("Public rental inventory %s rejected=%s", result, dict(rejected))
     logger.info(
-        "Telegram owner supply configured_channels=%d eligible_channels=%d owners_fetched=%d owners_stored=%d",
+        "Public rental supply configured_channels=%d eligible_channels=%d owners_fetched=%d owners_stored=%d",
         len(settings.telegram_source_channels),
         len({ad.source_url.split('/')[3] for ad in ads}),
         sum(ad.owner_listing and ad.seller_type == 'owner' for ad in ads),

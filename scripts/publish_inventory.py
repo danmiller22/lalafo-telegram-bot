@@ -7,6 +7,7 @@ import httpx
 
 from aiogram import Bot
 
+from app.public_sources import PREFIXES as PUBLIC_SITE_PREFIXES
 from app.config import get_settings
 from app.database import create_engine_and_session, init_db
 from app.inventory import InventoryRepository, REPOST_AFTER_HOURS, as_utc, publication_day_start
@@ -172,6 +173,16 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
     elif (not is_requested and stored.rooms == "1" and
           (not apartment.active or apartment.availability_status == "unavailable")):
         return await _skip(inventory, item.id, "source_unavailable")
+    elif apartment.source_url.startswith(PUBLIC_SITE_PREFIXES):
+        from app.public_sources import refresh
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                ad = await refresh(client, apartment.source_url)
+        except httpx.HTTPError:
+            await inventory.retry_item(item.id, error="public_site_unreachable")
+            return None
+        if ad is None or (ad.phone, ad.seller_type, ad.lalafo_id) != (stored.phone, stored.seller_type, stored.lalafo_id):
+            return await _skip(inventory, item.id, "public_offer_changed")
     elif apartment.source_url.startswith("https://t.me/"):
         source_updated = as_utc(apartment.source_updated_at or apartment.updated_at)
         if not is_requested and source_updated < datetime.now(timezone.utc) - timedelta(hours=48):
@@ -297,6 +308,7 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
                 message_id=message.message_id,
                 acknowledged_at=getattr(message, "date", None),
                 archived=archived,
+                requested_repeat=is_requested and is_repeat,
             )
         except Exception:
             logger.exception(

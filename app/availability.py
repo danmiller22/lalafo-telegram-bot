@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.public_sources import PREFIXES as PUBLIC_SITE_PREFIXES
 from app.config import Settings
 from app.lalafo.client import LalafoClient, LalafoNotFound
 from app.listing_lifecycle import MAX_LISTING_AGE_DAYS
@@ -107,6 +108,14 @@ class AvailabilityService:
 
     async def check_source(self, url: str) -> tuple[str, str]:
         """Check upstream independently of the public card's display lifetime."""
+        if url.startswith(PUBLIC_SITE_PREFIXES):
+            from app.public_sources import refresh
+            try:
+                async with httpx.AsyncClient(timeout=7) as client:
+                    ad = await refresh(client, url)
+                return ("active", "source_available") if ad else ("unavailable", "source_removed")
+            except httpx.HTTPError:
+                return "unknown", "source_temporarily_unavailable"
         if "lalafo.kg/" in url:
             return await self._check_lalafo(url)
         elif url.startswith("https://t.me/"):
