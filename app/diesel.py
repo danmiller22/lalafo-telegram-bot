@@ -11,7 +11,6 @@ from app.lalafo.models import LalafoAd
 from app.listing_policy import RENT_MAX_PRICE, RENT_MIN_PRICE
 from app.location import source_location
 from app.public_sources import DIESEL as TOPIC
-from app.public_sources import DIESEL as TOPIC
 from app.shared_housing import shared_offer
 from app.telegram.source_filter import is_lodging_offer, is_owner_offer
 from app.telegram.sources import _telegram_phone, _telegram_price, _telegram_rooms, _telegram_source_id
@@ -101,33 +100,64 @@ async def fetch_topic(client, url):
 
 
 async def discover(report):
-    report.update(sections_checked=0, topics_checked=0, errors=0)
-    ads = []
-    seen = set()
-    async with httpx.AsyncClient(timeout=9, follow_redirects=False) as client:
-        async def read(i):
+    report.update(sections_checked=0, topics_checked=0, errors=0, retries=0, error_types={})
+    ads, seen = [], set()
+    stopped = False
+    deadline = asyncio.get_running_loop().time() + 135
+
+    async def read(operation, arg):
+        nonlocal stopped
+        for attempt in range(2):
+            if stopped:
+                return None
+            remaining = deadline - asyncio.get_running_loop().time()
             try:
-                ad = await fetch_topic(client, TOPIC + i)
-                report["topics_checked"] += 1
-                if ad:
-                    ads.append(ad)
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (403, 429):
-                    raise
+                async with asyncio.timeout(min(remaining, 18)):
+                    return await operation(client, arg)
+            except (httpx.HTTPError, TimeoutError) as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                if status in (403, 429):
+                    stopped = True
+                if (not attempt and remaining > 22 and not stopped
+                        and (status in (502, 503, 504) or isinstance(exc, (httpx.TransportError, TimeoutError)))):
+                    report["retries"] += 1
+                    await asyncio.sleep(0.5)
+                    continue
+                reason = f"HTTP{status}" if status else type(exc).__name__
+                counts = report["error_types"]
+                counts[reason] = counts.get(reason, 0) + 1
                 report["errors"] += 1
-            except httpx.HTTPError:
-                report["errors"] += 1
+                return None
+
+    async def section_ids(client, section):
+        response = await client.get(BASE + "showforum=" + str(section))
+        response.raise_for_status()
+        return topic_ids(response.text)
+
+    async def topic(client, topic_id):
+        ad = await fetch_topic(client, TOPIC + topic_id)
+        report["topics_checked"] += 1
+        if ad:
+            ads.append(ad)
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=6), follow_redirects=False) as client:
+        pending = []
         for section in SECTIONS:
-            try:
-                response = await client.get(BASE + "showforum=" + str(section))
-                response.raise_for_status()
-                ids = [i for i in topic_ids(response.text) if i not in seen]
-                seen.update(ids)
+            ids = await read(section_ids, section)
+            if ids is not None:
                 report["sections_checked"] += 1
-                for n in range(0, len(ids), 3):
-                    await asyncio.gather(*(read(i) for i in ids[n:n+3]))
-            except httpx.HTTPError as exc:
-                report["errors"] += 1
-                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (403, 429):
-                    break
+                pending.extend(i for i in ids if i not in seen)
+                seen.update(ids)
+        # A slow topic should not block two other workers from starting new reads.
+        queue = iter(pending)
+
+        async def worker():
+            while not stopped and asyncio.get_running_loop().time() < deadline:
+                topic_id = next(queue, None)
+                if topic_id is None:
+                    return
+                await read(topic, topic_id)
+
+        await asyncio.gather(*(worker() for _ in range(3)))
+        report["unread_topics"] = len(list(queue))
     return ads

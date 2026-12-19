@@ -291,7 +291,7 @@ class Settings(BaseSettings):
     city: str = "Бишкек"
     min_price: int = 25_000
     max_price: int = RENT_MAX_PRICE
-    rooms: str = "studio,1,2"
+    rooms: str = "studio,1"
     max_new_posts_per_run: int = 18
     max_search_pages: int = 36
     preferred_districts_only: bool = False

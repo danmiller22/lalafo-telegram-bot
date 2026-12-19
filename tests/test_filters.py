@@ -133,17 +133,17 @@ def test_expanded_source_keeps_reposts_strictly_limited():
     assert SOURCE_PUBLISH_SPACING_SECONDS == 150
     assert SOURCE_MAX_SEARCH_PAGES == 30
     assert SOURCE_MIN_PRICE == 25_000
-    assert SOURCE_MAX_PRICE == 40_000
+    assert SOURCE_MAX_PRICE == 45_000
     assert SOURCE_MIN_PHOTOS == 0
     assert MAX_REPOSTS_PER_RUN == 18
-    assert SOURCE_REPOST_AFTER_HOURS == 48
+    assert SOURCE_REPOST_AFTER_HOURS == 168
     assert TWO_BEDROOM_MIN_PRICE == 25_000
-    assert TWO_BEDROOM_MAX_PRICE == 40_000
+    assert TWO_BEDROOM_MAX_PRICE == 45_000
     assert TWO_BEDROOM_DAILY_LIMIT == 20
     assert TWO_BEDROOM_MAX_PER_RUN == 2
-    assert settings.rooms == "studio,1,2"
+    assert settings.rooms == "studio,1"
     assert settings.min_price == 25_000
-    assert settings.max_price == 40_000
+    assert settings.max_price == 45_000
     assert settings.max_new_posts_per_run == 18
     assert settings.max_search_pages == 36
     assert settings.allow_no_district is True
@@ -156,11 +156,11 @@ def test_source_urls_follow_the_operator_filters():
     assert "/semeynym/param-bez-detey/studentam/" in DEFAULT_SEARCH_URL
     assert "/bez-podseleniya/mozhno-s-zhivotnymi" in DEFAULT_SEARCH_URL
     assert "bez-zhivotnyh" not in DEFAULT_SEARCH_URL
-    assert "price[from]=25000&price[to]=40000" in DEFAULT_SEARCH_URL
+    assert "price[from]=25000&price[to]=45000" in DEFAULT_SEARCH_URL
     assert len(ADDITIONAL_SEARCH_URLS) == 14
     assert all("/owner?" in url for url in ADDITIONAL_SEARCH_URLS)
     assert all("bez-podseleniya" not in url for url in ADDITIONAL_SEARCH_URLS)
-    assert all("price[from]=25000&price[to]=40000" in url for url in ADDITIONAL_SEARCH_URLS)
+    assert all("price[from]=25000&price[to]=45000" in url for url in ADDITIONAL_SEARCH_URLS)
 
 
 def test_discovery_reserves_capacity_for_owner_shortage():
@@ -857,6 +857,6 @@ def test_source_rotation_covers_owner_and_unknown_sources():
     assert first_agency == agencies
 
 @pytest.mark.parametrize('rooms', ['studio', '1', '2'])
-@pytest.mark.parametrize('price,eligible', [(24999, False), (25000, True), (40000, True), (40001, False)])
+@pytest.mark.parametrize('price,eligible', [(24999, False), (25000, True), (40000, True), (40001, True), (45000, True), (45001, False)])
 def test_public_rent_price_boundaries_for_each_room_type(rooms, price, eligible):
-    assert listing_policy_eligible(make_ad(rooms=rooms, price=price, owner_listing=True, seller_type='owner')) is eligible
+    assert listing_policy_eligible(make_ad(rooms=rooms, price=price, owner_listing=True, seller_type='owner')) is (eligible and rooms != "2")

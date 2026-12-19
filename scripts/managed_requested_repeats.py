@@ -19,7 +19,7 @@ from app.managed_cards import (PREFIX, ManagedCardUnavailable, managed_bindings,
                                refresh_managed_card, validate_binding)
 from app.models import Apartment, ApartmentInventoryQueue, LalafoAutoReplyMeta, RequestedCardPromotion
 from app.payments.repository import ApartmentRepository
-from app.promotions import promotion_work, publications_in_window, register_requested
+from app.promotions import REQUESTED_WINDOW_PREFIX, promotion_work, publications_in_window, register_requested
 from scripts.publish_inventory import _publish_item, run as publish_next_due
 from scripts.scrape_publish import apartment_to_ad
 
@@ -219,7 +219,11 @@ async def run():
                 session, start, start + timedelta(days=1), include_external_repeats=False)
             latest = await latest_delivery_time(session, current)
         gap = reservation_gap(datetime.now(timezone.utc), len(current), catch_up=True)
-        if (len(current) >= MAX_PUBLICATIONS_PER_DAY and not (candidate and item.apartment.published_at)) or (latest and datetime.now(timezone.utc) - latest < timedelta(minutes=gap)):
+        # Interleaving can reserve a managed fallback even if candidate was cleared.
+        is_repeat = (item.window_key.startswith(REQUESTED_WINDOW_PREFIX)
+                     and item.apartment.published_at is not None)
+        if ((len(current) >= MAX_PUBLICATIONS_PER_DAY and not is_repeat)
+                or (latest and datetime.now(timezone.utc) - latest < timedelta(minutes=gap))):
             await inventory.finish_item(item.id, status='skipped', error='managed_slot_taken')
             item = None
             return 0

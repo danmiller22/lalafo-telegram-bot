@@ -149,10 +149,10 @@ async def test_health_and_authentication() -> None:
         assert data["contact_tariff"] == {"plan":"weekly_7d","price":499,"expires":True,"days":7,"storage":"persistent_ledger"}
         assert data["lifetime_tariff"] is None
         policy = data["publication_policy"]
-        assert policy["daily_target"] == 120 and policy["spacing_minutes"] == 10
+        assert policy["daily_target"] == 65 and policy["spacing_minutes"] == 21 * 60 / 65
         assert policy["central_batch_interval_hours"] == 2
         assert (policy["start"],policy["end"],policy["timezone"]) == ("05:00","02:00","Asia/Bishkek")
-        assert policy["allowed_sources"] == ["lalafo.kg", "t.me"]
+        assert policy["allowed_sources"] == ["lalafo.kg", "t.me", "diesel.elcat.kg", "www.house.kg"]
         assert policy["seller_mix"]["mode"] == "owners_first_with_realtor_backfill"
         assert policy["single_photo_duplicate_guard"] and not policy["shared_housing"]["enabled"]
         assert data["apartment_scheduler"] == "disabled"

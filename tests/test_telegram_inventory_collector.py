@@ -40,8 +40,8 @@ async def test_telegram_collector_skips_published_and_unsupported_room_types(rep
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("hours,expected_stored", [(71,0),(73,1)])
-async def test_new_source_post_of_same_flat_waits_seventy_two_hours(repositories,monkeypatch,hours,expected_stored):
+@pytest.mark.parametrize("hours,expected_stored", [(71,0),(73,0),(167,0),(169,1)])
+async def test_new_source_post_of_same_flat_waits_seven_days(repositories,monkeypatch,hours,expected_stored):
     monkeypatch.setattr("scripts.collect_telegram_inventory.datetime",datetime)
     apartments,_,sessions = repositories
     ad = make_ad(lalafo_id=-201,source_url="https://t.me/bishkekarendakv/201")

@@ -10,7 +10,7 @@ async def test_only_old_active_reserve_enters_empty_queue(repositories):
     apartments, _, sessions = repositories
     now = (publication_day_start(datetime.now(timezone.utc)) + timedelta(hours=2)).astimezone(timezone.utc)
     cards=[]
-    for index, age, active in [(1,72,True),(2,12,True),(3,72,False)]:
+    for index, age, active in [(1,169,True),(2,167,True),(3,169,False)]:
         card=await apartments.upsert_discovered(make_ad(lalafo_id=990000+index,
             phone=f'+99655599000{index}', photo_urls=[f'https://img.example/reserve-{index}.jpg']))
         cards.append(card)

@@ -32,11 +32,11 @@ async def test_managed_batch_flags_do_not_override_daily_limit_or_withdrawal(rep
                 day_start=when.replace(hour=0, minute=0, second=0),
                 day_end=when.replace(hour=0, minute=0, second=0)+timedelta(days=1))
             return [row[1].id for row in rows]
-    assert await due(NOW) == [apartment.id]
-    await apartments.mark_published(apartment.id, chat_id=1, message_id=2, acknowledged_at=NOW)
+    assert await due(NOW) == []  # A batch flag alone cannot bypass the cooldown.
+
     assert await due(NOW+timedelta(hours=2, minutes=59)) == []
-    assert await due(NOW+timedelta(hours=12)) == []  # Initial + immediate send exhaust the daily cap.
-    assert await due(NOW+timedelta(days=1)) == [apartment.id]
+    assert await due(NOW+timedelta(hours=12)) == []
+    assert await due(NOW+timedelta(days=1)) == []
     # Ongoing managed repeats survive the ordinary one-day requested campaign.
     assert await due(NOW+timedelta(days=2)) == [apartment.id]
     await apartments.set_availability(apartment.id, status='unavailable',
@@ -103,7 +103,7 @@ async def test_enrollment_is_idempotent_and_empty_phone_requires_explicit_bindin
     apartments, _, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad(phone=''))
     await apartments.mark_published(apartment.id, chat_id=-1004389602150, message_id=45857,
-                                    acknowledged_at=NOW-timedelta(hours=13))
+                                    acknowledged_at=NOW-timedelta(hours=49))
     manifest = {'batch': 'reviewed-test', 'cards': [{**BINDING, 'source_id': 12345}]}
     await enroll(sessions, manifest, now=NOW)
     await enroll(sessions, manifest, now=NOW+timedelta(hours=12))
@@ -129,7 +129,8 @@ async def test_managed_claim_reserves_shared_slot_and_cannot_claim_ordinary_rows
     repo = InventoryRepository(sessions)
     assert await repo.claim_due(now=NOW, only_apartment_ids={apartment.id}, requested_only=True) is None
     await apartments.mark_published(apartment.id, chat_id=1, message_id=1,
-                                    acknowledged_at=NOW-timedelta(hours=13), promote_requested=True)
+                                    acknowledged_at=NOW-timedelta(hours=49))
+    await enroll(sessions, {'batch':'reservation', 'cards':[{**BINDING,'source_id':12345}]}, now=NOW)
     item = await repo.claim_due(now=NOW+timedelta(minutes=10), only_apartment_ids={apartment.id},
                                requested_only=True, reservation_clock=NOW)
     assert item is not None and item.window_key.startswith('requested-card:')
@@ -172,7 +173,7 @@ async def test_managed_repeat_checks_current_ad_before_send_preserves_private_or
                        source_description='Исходное проверенное описание')
     apartment = await apartments.upsert_discovered(original)
     await apartments.mark_published(apartment.id, chat_id=-1004389602150, message_id=45857,
-                                    acknowledged_at=NOW-timedelta(hours=13))
+                                    acknowledged_at=NOW-timedelta(hours=49))
     await enroll(sessions, {'batch': 'integration', 'cards': [{**BINDING, 'source_id': 12345}]}, now=NOW)
     inventory = InventoryRepository(sessions)
     item = await inventory.claim_due(now=NOW, only_apartment_ids={apartment.id}, requested_only=True)
@@ -220,7 +221,7 @@ async def test_generic_worker_cannot_expose_managed_queued_rows_to_old_web(repos
         apartment = await apartments.upsert_discovered(make_ad(lalafo_id=12345+index,
             phone=f'+99655512345{index}', photo_urls=[f'https://img/{index}/a', f'https://img/{index}/b']))
         await apartments.mark_published(apartment.id, chat_id=-1004389602150,
-                                        message_id=45857+index, acknowledged_at=NOW-timedelta(hours=13))
+                                        message_id=45857+index, acknowledged_at=NOW-timedelta(hours=49))
         originals.append(apartment)
     await enroll(sessions, {'batch': 'two-managed', 'cards': [
         {**BINDING, 'ad_id': BINDING['ad_id']+index,
@@ -328,7 +329,7 @@ async def test_cloud_publisher_interleaves_managed_repeats_with_fresh_options(
     apartments,_,sessions=repositories
     managed=await apartments.upsert_discovered(make_ad())
     await apartments.mark_published(managed.id,chat_id=-1004389602150,message_id=1,
-                                    acknowledged_at=NOW-timedelta(hours=13))
+                                    acknowledged_at=NOW-timedelta(hours=49))
     await enroll(sessions,{'batch':'interleaving','cards':[{**BINDING,'source_id':12345}]},
                  now=NOW-timedelta(hours=13))
     for index in range(ordinary_sends):
@@ -393,7 +394,7 @@ async def test_managed_only_dispatch_uses_shared_backlog_gap(repositories,monkey
         def now(cls,tz=None):return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
     apartments,_,sessions=repositories
     managed=await apartments.upsert_discovered(make_ad())
-    await apartments.mark_published(managed.id,chat_id=1,message_id=1,acknowledged_at=NOW-timedelta(hours=13))
+    await apartments.mark_published(managed.id,chat_id=1,message_id=1,acknowledged_at=NOW-timedelta(hours=49))
     await enroll(sessions,{'batch':'managed-backlog','cards':[{**BINDING,'source_id':12345}]},now=NOW-timedelta(hours=13))
     previous=await apartments.upsert_discovered(make_ad(lalafo_id=50000,phone='+996555500000',photo_urls=['https://img/previous']))
     await apartments.mark_published(previous.id,chat_id=1,message_id=2,acknowledged_at=NOW-timedelta(minutes=11))

@@ -63,6 +63,8 @@ def seller_policy_eligible(
 
 
 def listing_policy_eligible(ad: Any) -> bool:
+    if getattr(ad, "rooms", None) not in PUBLIC_ROOMS:
+        return False
     from app.lalafo.exclusions import is_excluded_contact
     from app.telegram.source_filter import is_lodging_listing
     return not is_excluded_contact(ad) and not is_lodging_listing(ad) and seller_policy_eligible(

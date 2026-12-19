@@ -786,6 +786,7 @@ async def _inventory_queue_status(*, whole_apartments_only: bool = False) -> tup
                                   if not is_central_batch_location(event.district)), None)
             from app.inventory import as_utc
             next_slot = as_utc(ordinary_last) + timedelta(minutes=10) if ordinary_last else now
+            next_slot = max(next_slot, day_start + timedelta(minutes=PUBLICATION_SPACING_MINUTES * published))
             pace_reached = now < next_slot
             slot_at = tomorrow if daily_limit_reached or quiet_hours else max(now, next_slot)
             _apartment_scheduler_state.update(
@@ -1520,7 +1521,7 @@ async def health() -> JSONResponse:
                 "seller_mix": {"mode": "owners_first_with_realtor_backfill", "realtor_min_percent": 0, "realtor_max_percent": 100, "unknown_included": False,
                                "realtor_daily_target": 0, "realtor_daily_max": MAX_PUBLICATIONS_PER_DAY},
                 "single_photo_duplicate_guard": True,
-                "requested_cards": {"total_publications": 2, "duration_hours": 24, "minimum_gap_hours": 12, "included_in_daily_target": False, "initial_send_counts": True},
+                "requested_cards": {"total_publications": 2, "duration_hours": 24, "minimum_gap_hours": 48, "approved_repeat_gap_hours": 3, "included_in_daily_target": False, "initial_send_counts": True},
                 "telegram_source_channels": len(settings.telegram_source_channels),
                 "source_summary": {
                     "total_sources": 3 + len(settings.telegram_source_channels),

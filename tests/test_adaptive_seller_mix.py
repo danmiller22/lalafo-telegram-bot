@@ -43,6 +43,9 @@ async def test_dispatch_allows_tenth_agent_when_owners_are_short(repositories,re
         await apartments.upsert_discovered(make_ad(lalafo_id=9200000+i))
     agent=await apartments.upsert_discovered(make_ad(lalafo_id=9300000,seller_type='realtor',owner_listing=False))
     async with sessions.begin() as session:
+        from app.models import RentalFeedState
+        for key in ("telegram_feed", "primary_feed"):
+            session.add(RentalFeedState(key=key, value={"state":"waiting", "owner_sweep_complete":True, "last_success_at":now.isoformat()}))
         session.add(ApartmentInventoryQueue(apartment_id=agent.id,window_key='test-adaptive',sequence=1,scheduled_at=now-timedelta(minutes=1)))
     claimed=await InventoryRepository(sessions).claim_due(now=now)
     assert (claimed is not None)==allowed

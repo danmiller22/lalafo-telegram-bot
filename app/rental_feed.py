@@ -372,7 +372,8 @@ async def run_public_feed(runtime, *, key):
     discover = sources()[key].discover
     while True:
         try:
-            if await claim_cycle(repo.sessions, key, interval=timedelta(minutes=30)):
+            if await claim_cycle(repo.sessions, key, interval=timedelta(minutes=30),
+                                 version=2 if key == "diesel_feed" else None):
                 report = {}
                 try:
                     async with asyncio.timeout(150):

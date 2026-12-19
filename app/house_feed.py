@@ -12,7 +12,6 @@ from app.lalafo.exclusions import is_excluded_agency
 from app.lalafo.models import LalafoAd
 from app.listing_policy import RENT_MAX_PRICE, RENT_MIN_PRICE
 from app.public_sources import HOUSE as PREFIX
-from app.public_sources import HOUSE as PREFIX
 from app.shared_housing import shared_offer
 from app.telegram.source_filter import is_lodging_offer
 from app.telegram.sources import _telegram_phone, _telegram_source_id

@@ -53,21 +53,21 @@ async def work(sessions, now):
         return await promotion_work(session, now=now, day_start=START - timedelta(hours=1), day_end=START + timedelta(hours=20))
 
 @pytest.mark.asyncio
-async def test_one_repeat_after_twelve_hours(repositories):
+async def test_no_implicit_repeat_during_one_day_without_three_hour_approval(repositories):
     apartments, _, sessions = repositories
     apartment = await apartments.upsert_discovered(make_ad())
     await apartments.mark_published(apartment.id, chat_id=1, message_id=1, acknowledged_at=START, promote_requested=True)
     assert (await work(sessions, START))[0] == []
-    assert (await work(sessions, START))[1] == 1
+    assert (await work(sessions, START))[1] == 0
     assert (await work(sessions, START + timedelta(hours=5, minutes=59)))[0] == []
-    assert len((await work(sessions, START + timedelta(hours=12)))[0]) == 1
-    await apartments.mark_published(apartment.id, chat_id=1, message_id=2, acknowledged_at=START + timedelta(hours=12))
+    assert await work(sessions, START + timedelta(hours=12)) == ([], 0)
+
     assert await work(sessions, START + timedelta(hours=18)) == ([], 0)
     # A new calendar/publication day does not restart the campaign.
     async with sessions() as session:
         assert await promotion_work(session, now=START + timedelta(hours=23), day_start=START + timedelta(hours=22), day_end=START + timedelta(days=2)) == ([], 0)
         rows = await publications_in_window(session, START, START + timedelta(days=1))
-        assert len(rows) == 2
+        assert len(rows) == 1
 
 @pytest.mark.asyncio
 async def test_expiry_blocks_unfinished_campaign(repositories):
@@ -112,7 +112,7 @@ async def test_new_explicit_request_starts_one_new_day_keeps_history(repositorie
     await apartments.mark_published(apartment.id, chat_id=1, message_id=2, acknowledged_at=later, promote_requested=True)
     async with sessions() as session:
         due, reserved = await promotion_work(session, now=later + timedelta(hours=12), day_start=later, day_end=later + timedelta(days=1))
-        assert len(due) == 1 and reserved == 1
+        assert due == [] and reserved == 0
         assert len(await publications_in_window(session, START, later + timedelta(days=1))) == 2
 
 @pytest.mark.asyncio
@@ -179,21 +179,23 @@ async def test_two_hour_repeats_do_not_exhaust_fresh_queue_quota(repositories, l
     assert claim is not None and claim.apartment_id == fresh.id
 
 @pytest.mark.asyncio
-async def test_fresh_stock_cannot_consume_reserved_repeat_slots(repositories):
+async def test_future_repeats_do_not_reserve_ordinary_slots(repositories):
     from app.inventory import InventoryRepository
-    from app.models import ApartmentInventoryQueue
-    from app.promotions import record_delivery
+    from app.models import ApartmentInventoryQueue, LalafoAutoReplyMeta
+    from app.promotions import record_delivery, THREE_HOUR_REPEAT_PREFIX
     apartments, _, sessions = repositories
     history = await apartments.upsert_discovered(make_ad(lalafo_id=20001))
-    featured = await apartments.upsert_discovered(make_ad(lalafo_id=20002, phone='+996555987654', photo_urls=['https://img5.lalafo.com/featured.jpeg']))
+    featured = await apartments.upsert_discovered(make_ad(lalafo_id=119103349, price=37000, phone='+996555987654', photo_urls=['https://img5.lalafo.com/featured.jpeg']))
     fresh = await apartments.upsert_discovered(make_ad(lalafo_id=20003, phone='+996555887654', photo_urls=['https://img5.lalafo.com/fresh.jpeg']))
     await apartments.mark_published(featured.id, chat_id=1, message_id=1, acknowledged_at=START, promote_requested=True)
     async with sessions.begin() as session:
-        for index in range(118):
+        session.add(LalafoAutoReplyMeta(key=THREE_HOUR_REPEAT_PREFIX + str(featured.id), value=str(featured.lalafo_id)))
+        for index in range(4):
             await record_delivery(session, history, chat_id=1, message_id=100+index, published_at=START)
         session.add(ApartmentInventoryQueue(apartment_id=fresh.id, scheduled_at=START, window_key='ordinary', sequence=1, status='queued'))
-    assert (await work(sessions, START+timedelta(hours=4)))[1] == 1
-    assert await InventoryRepository(sessions).claim_due(now=START+timedelta(hours=4)) is None
+    assert (await work(sessions, START+timedelta(hours=2)))[1] > 0
+    item = await InventoryRepository(sessions).claim_due(now=START+timedelta(hours=2))
+    assert item and item.apartment_id == fresh.id
 
 
 @pytest.mark.asyncio

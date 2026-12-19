@@ -42,6 +42,9 @@ async def test_queued_agent_with_blocked_secondary_contact_is_never_claimed(repo
     good = await apartments.upsert_discovered(make_ad(lalafo_id=8800101,
         seller_type='realtor', owner_listing=False, phone='+996555001234'))
     async with sessions.begin() as session:
+        from app.models import RentalFeedState
+        for key in ("telegram_feed", "primary_feed"):
+            session.add(RentalFeedState(key=key, value={"state":"waiting", "owner_sweep_complete":True, "last_success_at":now.isoformat()}))
         for i, ad in enumerate((bad, good)):
             session.add(ApartmentInventoryQueue(apartment_id=ad.id, sequence=i,
                 window_key='fallback', scheduled_at=now - timedelta(minutes=1)))

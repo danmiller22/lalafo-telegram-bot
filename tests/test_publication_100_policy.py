@@ -17,10 +17,9 @@ def test_daily_plan_prefers_owners_and_excludes_blocked_contacts():
         period_start=start + timedelta(minutes=630),
     )
     rows = first + second
-    assert len({row.apartment.id for row in rows}) == 100
+    assert len({row.apartment.id for row in rows}) == 65
     assert Counter(row.apartment.seller_type for row in rows) == {
-        "owner": 70,
-        "realtor": 30,
+        "owner": 65,
     }
     assert realtors[0].id not in {row.apartment.id for row in rows}
 
@@ -37,6 +36,6 @@ def test_realtors_fill_vacant_owner_slots_without_using_blocked_contacts():
         period_start=start + timedelta(minutes=630),
     )
     rows = first + second
-    assert len({row.apartment.id for row in rows}) == 100
-    assert Counter(row.apartment.seller_type for row in rows) == {"owner": 10, "realtor": 90}
+    assert len({row.apartment.id for row in rows}) == 65
+    assert Counter(row.apartment.seller_type for row in rows) == {"owner": 10, "realtor": 55}
     assert realtors[0].id not in {row.apartment.id for row in rows}

@@ -90,3 +90,27 @@ def test_two_identical_photos_detect_relisted_flat_with_different_district():
     assert same_listing(copy, first) and ListingIndex([first]).contains(copy)
     cover = copy.model_copy(update={"photo_urls": first.photo_urls[:1]})
     assert not same_listing(cover, first) and not ListingIndex([first]).contains(cover)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, retries, checked", [(503, 1, 1), (429, 0, 0), (403, 0, 0)])
+async def test_diesel_transient_retry_and_access_stop(monkeypatch, status, retries, checked):
+    import httpx
+    from app import diesel
+
+    requests = []
+    async def fake_get(client, url):
+        requests.append(url)
+        request = httpx.Request("GET", url)
+        if "showforum" in url:
+            return httpx.Response(200, request=request, text='<a class="topic_title" href="?showtopic=42">Сдаю квартиру</a>')
+        code = status if requests.count(url) == 1 else 404
+        return httpx.Response(code, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    report = {}
+    assert await diesel.discover(report) == []
+    assert report["topics_checked"] == checked
+    assert report["retries"] == retries
+    assert requests.count(diesel.TOPIC + "42") == 1 + retries
+    assert report["errors"] == 1 - checked

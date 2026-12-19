@@ -45,13 +45,13 @@ def test_public_cards_never_display_authorship(kind):
     assert not any(word in text.casefold() for word in ('собственник','риелтор','риэлтор','автор:','возможно'))
 
 @pytest.mark.parametrize('ordinary_count',[0,1,5,6,10,30,100])
-def test_thin_owner_stock_is_backfilled_to_fifty_with_realtors(ordinary_count):
+def test_thin_owner_stock_is_backfilled_to_thirty_three_with_realtors(ordinary_count):
     normal=_apartments(ordinary_count,central=True,start_id=10000)
     agents=_apartments(100,central=True,start_id=20000,owner=False)
     planned=plan_period(normal+agents,period_start=datetime(2026,11,13,5,tzinfo=timezone(timedelta(hours=6))),rng=random.Random(2))
-    assert len(planned) == 50
-    assert sum(p.apartment.seller_type=='realtor' for p in planned) == max(0,50-ordinary_count)
-    assert sum(p.apartment.seller_type != 'realtor' for p in planned) == min(50,ordinary_count)
+    assert len(planned) == 33
+    assert sum(p.apartment.seller_type=='realtor' for p in planned) == max(0,33-ordinary_count)
+    assert sum(p.apartment.seller_type != 'realtor' for p in planned) == min(33,ordinary_count)
 
 
 
@@ -68,7 +68,7 @@ async def test_due_queue_rejects_blocked_contact_from_old_inventory(repositories
         assert row.status=='skipped'
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('prior_ordinary,prior_agents,allowed',[(5,0,True),(6,0,True),(12,1,True),(60,10,True)])
+@pytest.mark.parametrize('prior_ordinary,prior_agents,allowed',[(5,0,True),(6,0,True),(12,1,True),(60,10,False)])
 async def test_fallback_dispatch_still_obeys_daily_cap(repositories,prior_ordinary,prior_agents,allowed):
     apartments,_,sessions=repositories
     now=publication_day_start(datetime.now(timezone.utc)).astimezone(timezone.utc)+timedelta(hours=19)
@@ -78,6 +78,9 @@ async def test_fallback_dispatch_still_obeys_daily_cap(repositories,prior_ordina
         await apartments.mark_published(ad.id,chat_id=-1001,message_id=8750000+index,acknowledged_at=now-timedelta(minutes=40+index))
     agent=await apartments.upsert_discovered(make_ad(lalafo_id=8760000,seller_type='realtor',owner_listing=False))
     async with sessions.begin() as session:
+        from app.models import RentalFeedState
+        for key in ("telegram_feed","primary_feed"):
+            session.add(RentalFeedState(key=key, value={"state":"waiting","owner_sweep_complete":True,"last_success_at":now.isoformat()}))
         session.add(ApartmentInventoryQueue(apartment_id=agent.id,sequence=1,window_key='test',scheduled_at=now-timedelta(minutes=1)))
     row=await InventoryRepository(sessions).claim_due(now=now)
     assert (row is not None)==allowed
