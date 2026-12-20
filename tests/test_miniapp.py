@@ -63,7 +63,7 @@ def test_telegram_init_data_rejects_tampering_and_stale_payload():
     ) is None
 
 
-def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
+def test_mini_app_page_has_two_contact_tariffs_without_footer_links():
     html = mini_app_html()
 
     assert "/miniapp/api/session" in html
@@ -71,8 +71,8 @@ def test_mini_app_page_has_three_contact_tariffs_without_footer_links():
     assert "Выберите тариф" in html
     assert ">Навсегда<" not in html
     assert "На 7 дней · Популярный" in html
-    assert ">На 3 дня<" in html
-    assert ">299 сом</span>" in html
+    assert ">Один номер<" in html
+    assert ">199 сом</span>" in html
     assert "Одна оплата открывает номера всех актуальных квартир на 7 дней." not in html
     assert ">499 сом</span>" in html
     assert 'id="pay-now"' in html

@@ -8,7 +8,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 
 from app.payments.review import notify_payment_admin, notify_verified_payment_admin
 from app.listing_lifecycle import listing_expired
-from app.payment_plans import WEEK_PLAN, OFFERED_CONTACT_PLANS, plan_label, plan_price
+from app.payment_plans import SINGLE_PLAN, WEEK_PLAN, OFFERED_CONTACT_PLANS, plan_label, plan_price
 from app.telegram.keyboards import payment_reminder_keyboard
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,8 @@ async def process_checkout_recoveries(runtime) -> int:
         )
         offer = (f"Бессрочный доступ ко всем номерам — {price} сом"
                  if request.plan == WEEK_PLAN else f"Доступ ко всем номерам — {price} сом {plan_label(request.plan).lower()}")
+        if request.plan == SINGLE_PLAN:
+            offer = f"Номер выбранной квартиры — {price} сом"
         next_step = (
             "После оплаты доступ откроется автоматически."
             if settings.xpay_auto_enabled

@@ -1277,7 +1277,7 @@ async def test_switching_tariff_discards_only_unopened_checkout_before_submit(mo
     async def begin_payment(**kwargs):
         order.append(("submit", kwargs["plan"]))
         return SimpleNamespace(request=SimpleNamespace(
-            id=1, status="awaiting_receipt", plan="three_days",
+            id=1, status="awaiting_receipt", plan="single_contact",
         ))
 
     monkeypatch.setattr(xpay, "discard_unopened_checkout", discard)
@@ -1294,9 +1294,9 @@ async def test_switching_tariff_discards_only_unopened_checkout_before_submit(mo
         "terms_consents": SimpleNamespace(accept=AsyncMock()),
     })
     result = await web._start_miniapp_checkout(
-        web.MiniAppRequest(init_data="test", start_param="test", plan="three_days"),
+        web.MiniAppRequest(init_data="test", start_param="test", plan="single_contact"),
         BackgroundTasks(),
         (settings, runtime, SimpleNamespace(id=7, username=None, first_name=None), 42),
     )
-    assert order == [("discard", WEEKLY_PLAN), ("submit", "three_days")]
+    assert order == [("discard", WEEKLY_PLAN), ("submit", "single_contact")]
     assert result["payment_url"] == "https://pay.xpay.kg/test"

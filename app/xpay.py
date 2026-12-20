@@ -12,7 +12,7 @@ import httpx
 from sqlalchemy import case, func, select, text, update
 
 from app.models import PaymentRequest, WantedAd, WantedPayment, XPayAttempt
-from app.payment_plans import THREE_DAY_PLAN, OFFERED_CONTACT_PLANS, RECOVERABLE_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
+from app.payment_plans import SINGLE_PLAN, THREE_DAY_PLAN, OFFERED_CONTACT_PLANS, RECOVERABLE_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
 from app.payments.repository import PaymentRepository
 
 UTC = timezone.utc
@@ -184,6 +184,10 @@ async def _create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=
             other_active = await session.scalar(select(XPayAttempt.id).where(
                 XPayAttempt.request_id.in_(account_requests),
                 func.coalesce(XPayAttempt.checkout_plan, WEEK_PLAN) != request.plan,
+                # A single-listing prefetch in another tab is unrelated.
+                ((func.coalesce(XPayAttempt.checkout_plan, WEEK_PLAN) != SINGLE_PLAN)
+                 | (XPayAttempt.request_id == request_id)
+                 | XPayAttempt.request_id.in_(account_requests.where(PaymentRequest.status != "prepared"))),
                 XPayAttempt.expires_at > now,
                 XPayAttempt.status.in_(["creating", "waiting"]),
             ).limit(1))
@@ -193,6 +197,9 @@ async def _create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=
                 PaymentRequest.telegram_user_id == payer_id,
                 PaymentRequest.plan == request.plan,
                 PaymentRequest.status.in_(['prepared', 'awaiting_receipt']))
+            if request.plan == SINGLE_PLAN:
+                # Two listings belonging to one payer need distinct invoices.
+                other_ids = other_ids.where(PaymentRequest.id == request_id)
             legacy = await session.scalar(select(PaymentRequest.id).where(
                 PaymentRequest.telegram_user_id == payer_id,
                 PaymentRequest.plan == request.plan,
@@ -251,6 +258,8 @@ async def _create_checkout(sessions, settings, *, request_id=None, wanted_ad_id=
         service_name, comments = CONTACT_SERVICE if request_id is not None else WANTED_SERVICE
         if wanted_ad_id is not None and placement is not None and placement.kind == "rental":
             service_name, comments = "Размещение квартиры Rentify", "Публикация объявления об аренде"
+        if request_id is not None and request.plan == SINGLE_PLAN:
+            service_name, comments = "Один номер Rentify", "Контакт выбранной квартиры"
         if request_id is not None and request.plan == THREE_DAY_PLAN:
             service_name, comments = 'Доступ на 3 дня Rentify', 'Оплата доступа Rentify на 3 дня'
         if request_id is not None and request.plan == WEEKLY_PLAN:
@@ -294,6 +303,8 @@ async def claim_contact_status_check(sessions, user_id, apartment_id):
                 PaymentRequest.telegram_user_id == user_id,
                 PaymentRequest.status == 'awaiting_receipt',
                 XPayAttempt.status == 'waiting',
+                ((func.coalesce(XPayAttempt.checkout_plan, WEEK_PLAN) != SINGLE_PLAN)
+                 | (PaymentRequest.apartment_id == apartment_id)),
                 XPayAttempt.provider_id.is_not(None),
                 XPayAttempt.expires_at >= now - timedelta(days=2),
                 (XPayAttempt.last_checked_at.is_(None) |
@@ -374,7 +385,7 @@ async def reconcile(sessions, settings, token):
         return outcome, None, attempt.wanted_ad_id
 
 
-async def discard_unopened_checkout(sessions, *, user_id: int, plan: str) -> bool:
+async def discard_unopened_checkout(sessions, *, user_id: int, plan: str, apartment_id: int | None = None) -> bool:
     """Close this account's prefetched ``plan`` checkout if it was never opened.
 
     A prefetched checkout leaves its request ``prepared``. ``/miniapp/api/start``
@@ -392,8 +403,12 @@ async def discard_unopened_checkout(sessions, *, user_id: int, plan: str) -> boo
             await session.execute(text('SELECT pg_advisory_xact_lock(:namespace, :user_id)'),
                 {'namespace': 1481654617, 'user_id': int(user_id) % 2147483647})
         account_requests = select(PaymentRequest.id).where(PaymentRequest.telegram_user_id == user_id)
+        if plan == SINGLE_PLAN:
+            if apartment_id is None:
+                return False
+            account_requests = account_requests.where(PaymentRequest.apartment_id == apartment_id)
         opened = await session.scalar(select(PaymentRequest.id).where(
-            PaymentRequest.telegram_user_id == user_id, PaymentRequest.plan == plan,
+            PaymentRequest.id.in_(account_requests), PaymentRequest.plan == plan,
             PaymentRequest.status.in_(['awaiting_receipt', 'pending', 'approved'])).limit(1))
         if opened is not None:
             return False

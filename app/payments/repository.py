@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from app.lalafo.models import PHONE_SOURCE_VERSION, LalafoAd
 from app.listing_lifecycle import listing_expired
 from app.models import Apartment, ApartmentInventoryQueue, DailyFeaturedPublication, PaymentHistory, PaymentRequest
-from app.payment_plans import THREE_DAY_PLAN, LIFETIME_ACCESS_PLANS, LIFETIME_PLAN, MONTH_PLAN, WEEK_PLAN, WEEKLY_PLAN, PERSONAL_PLAN, expires_at_for, plan_price
+from app.payment_plans import SINGLE_PLAN, THREE_DAY_PLAN, LIFETIME_ACCESS_PLANS, LIFETIME_PLAN, MONTH_PLAN, WEEK_PLAN, WEEKLY_PLAN, PERSONAL_PLAN, expires_at_for, plan_price
 from app.state import ListingIndex, ad_fingerprint
 from app.telegram.keyboards import APARTMENT_KEYBOARD_VERSION
 
@@ -793,7 +793,7 @@ class PaymentRepository:
         plan: str = LIFETIME_PLAN,
         prepare_only: bool = False,
     ) -> PaymentSubmission:
-        if plan not in {WEEK_PLAN, WEEKLY_PLAN, THREE_DAY_PLAN, MONTH_PLAN, LIFETIME_PLAN, PERSONAL_PLAN}:
+        if plan not in {SINGLE_PLAN, WEEK_PLAN, WEEKLY_PLAN, THREE_DAY_PLAN, MONTH_PLAN, LIFETIME_PLAN, PERSONAL_PLAN}:
             raise ValueError("Unsupported access plan")
         try:
             return await self._submit_once(
@@ -869,6 +869,7 @@ class PaymentRepository:
                 outcome = "created"
             elif request.status == "approved" and (request.plan == plan or plan != PERSONAL_PLAN) and (
                 (request.plan in LIFETIME_ACCESS_PLANS and expires_at is None)
+                or request.plan == SINGLE_PLAN
                 or (
                     request.plan in (WEEK_PLAN, WEEKLY_PLAN, THREE_DAY_PLAN, MONTH_PLAN, PERSONAL_PLAN)
                     and expires_at is not None
@@ -1157,7 +1158,7 @@ class PaymentRepository:
         current.rejected_by = None
         current.admin_notification_token = None
         current.admin_notification_claimed_at = None
-        if current.access_expires_at is not None or current.plan in LIFETIME_ACCESS_PLANS:
+        if current.access_expires_at is not None or current.plan in (*LIFETIME_ACCESS_PLANS, SINGLE_PLAN):
             session.add(
                 PaymentHistory(
                     payment_request_id=current.id,
@@ -1185,6 +1186,8 @@ class PaymentRepository:
         approved_by: int | None,
     ) -> None:
         """Expose the same paid account-wide grant through its other cards."""
+        if current.plan == SINGLE_PLAN:
+            return
         await session.execute(
             update(PaymentRequest)
             .where(

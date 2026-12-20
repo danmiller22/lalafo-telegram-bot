@@ -347,3 +347,58 @@ async def test_miniapp_return_verifies_payment_and_opens_contact_without_webhook
     assert result['apartment']['price'] == apartment.price
     assert result['phone']
     assert any(task.func == web._deliver_verified_finik_access for task in tasks.tasks)
+
+
+@pytest.mark.asyncio
+async def test_single_contact_invoices_grant_only_the_paid_listing(repositories, service, monkeypatch):
+    from app.payment_plans import SINGLE_PLAN
+    from app.xpay import claim_contact_status_check
+    apartments, payments, sessions = repositories
+    ads = [await apartments.upsert_discovered(make_ad(lalafo_id=934000+i)) for i in range(3)]
+    create = AsyncMock(side_effect=[(f"Single{i}", f"https://pay.xpay.kg/test{i}") for i in range(2)])
+    monkeypatch.setattr(XPayClient, "create", create)
+    for i, ad in enumerate(ads[:2]):
+        request = (await payments.submit(user_id=99, apartment_id=ad.id,
+            username=None, first_name=None, plan=SINGLE_PLAN)).request
+        for _ in range(2):
+            url, _ = await create_checkout(sessions, settings(), request_id=request.id)
+            assert url == f"https://pay.xpay.kg/test{i}"
+    assert create.await_count == 2
+    assert all(call.kwargs["amount"] == 199 for call in create.await_args_list)
+    assert await claim_contact_status_check(sessions, 99, ads[2].id) is None
+    token = await claim_contact_status_check(sessions, 99, ads[0].id)
+    status = AsyncMock(return_value={"qr_transaction_id":"Single0", "pay_status":"COMPLETED",
+        "request_amount":19900, "amount":19800, "transaction_uuid":"uuid"})
+    monkeypatch.setattr(XPayClient, "status", status)
+    assert (await reconcile(sessions, settings(), token))[0] == "amount_mismatch"
+    status.return_value["amount"] = 19900
+    assert (await reconcile(sessions, settings(), token))[0] == "approved"
+    assert (await reconcile(sessions, settings(), token))[0] == "already_paid"
+    assert await payments.active_weekly_access(99) is None
+    assert (await service.contact_status(99, ads[0].id)).status == "approved"
+    assert (await service.contact_status(99, ads[1].id)).status == "awaiting_receipt"
+    assert (await service.contact_status(99, ads[2].id)).status == "unpaid"
+    assert (await service.contact_status(100, ads[0].id)).status == "unpaid"
+    async with sessions() as session:
+        receipt = (await session.scalars(select(PaymentHistory))).one()
+        assert (receipt.amount, receipt.apartment_id, receipt.plan) == (199, ads[0].id, SINGLE_PLAN)
+
+
+@pytest.mark.asyncio
+async def test_single_prefetch_discard_is_scoped_to_selected_apartment(repositories, monkeypatch):
+    from app.payment_plans import SINGLE_PLAN
+    from app.xpay import discard_unopened_checkout
+    apartments, payments, sessions = repositories
+    create = AsyncMock(side_effect=[(f"Single{i}", f"https://pay.xpay.kg/test{i}") for i in range(2)])
+    monkeypatch.setattr(XPayClient, "create", create)
+    ads = []
+    for i in range(2):
+        ad = await apartments.upsert_discovered(make_ad(lalafo_id=935000+i))
+        ads.append(ad)
+        request = (await payments.submit(user_id=99, apartment_id=ad.id, username=None,
+            first_name=None, plan=SINGLE_PLAN, prepare_only=(i==1))).request
+        await create_checkout(sessions, settings(), request_id=request.id)
+    assert not await discard_unopened_checkout(sessions, user_id=99, plan=SINGLE_PLAN, apartment_id=ads[0].id)
+    assert await discard_unopened_checkout(sessions, user_id=99, plan=SINGLE_PLAN, apartment_id=ads[1].id)
+    async with sessions() as session:
+        assert list(await session.scalars(select(XPayAttempt.status).order_by(XPayAttempt.id))) == ["waiting", "closed"]

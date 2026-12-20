@@ -147,13 +147,13 @@ async def _open_contact_or_plans(
     settings: Settings,
     bot: Bot,
 ) -> None:
-    apartment = await apartments.get(apartment_id)
-    if apartment is None or not apartment.phone:
+    access = await service.contact_status(callback.from_user.id, apartment_id)
+    apartment = access.apartment
+    if access.status == "unavailable" or apartment is None or not apartment.phone:
         if callback.message:
             await callback.message.answer("Квартира недоступна.")
         return
-    access = await service.payments.active_weekly_access(callback.from_user.id)
-    if access is not None:
+    if access.status == "approved":
         await send_private_contact(
             bot,
             user_id=callback.from_user.id,
@@ -164,7 +164,7 @@ async def _open_contact_or_plans(
         return
     if callback.message:
         await callback.message.answer(
-            "Выберите срок доступа ко всем контактам:",
+            "Выберите тариф",
             reply_markup=private_payment_keyboard(
                 apartment.id,
                 signer=signer,

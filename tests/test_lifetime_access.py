@@ -69,7 +69,7 @@ async def test_old_pending_checkout_can_switch_to_lifetime(repositories, service
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("plan", "price"), [("weekly_7d", 499), ("three_days", 299)])
+@pytest.mark.parametrize(("plan", "price"), [("weekly_7d", 499), ("single_contact", 199)])
 async def test_miniapp_checkout_and_automatic_access_end_to_end(repositories, service, monkeypatch, plan, price):
     from unittest.mock import AsyncMock
     from types import SimpleNamespace
@@ -117,10 +117,10 @@ async def test_miniapp_checkout_and_automatic_access_end_to_end(repositories, se
             if plan == "weekly_7d":
                 assert grant.access_expires_at - grant.paid_at == timedelta(days=7)
             else:
-                assert grant.access_expires_at - grant.paid_at == timedelta(days=3)
+                assert grant.access_expires_at is None and grant.apartment_id == first.id
         assert (await client.post("/miniapp/api/access",json=payload)).json()["status"] == "approved"
         payload["start_param"] = TokenSigner("c"*32).sign_start_id("miniapp-apartment",second.id)
-        assert (await client.post("/miniapp/api/session",json=payload)).json()["status"] == "approved"
+        assert (await client.post("/miniapp/api/session",json=payload)).json()["status"] == ("approved" if plan == "weekly_7d" else "unpaid")
     get_settings.cache_clear()
 
 

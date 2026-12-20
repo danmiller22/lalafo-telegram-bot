@@ -25,8 +25,8 @@ from app.payments.repository import PaymentRepository
 from app.payment_plans import (
     LIFETIME_PLAN,
     LIFETIME_PRICE,
-    THREE_DAY_PRICE,
-    THREE_DAY_PLAN,
+    SINGLE_PRICE,
+    SINGLE_PLAN,
     WEEKLY_PLAN,
     WEEK_PRICE,
     plan_label,
@@ -59,7 +59,7 @@ def _payment_details(plan: str | None, settings: Settings, *, signer: TokenSigne
     if not url and signer is not None and apartment_id is not None:
         token = signer.sign_start_id("miniapp-apartment", apartment_id)
         url = f"https://t.me/{settings.telegram_bot_username.lstrip('@')}/access?startapp={token}"
-    return url, plan_price(plan if plan in (THREE_DAY_PLAN, WEEKLY_PLAN) else WEEKLY_PLAN)
+    return url, plan_price(plan if plan in (SINGLE_PLAN, WEEKLY_PLAN) else WEEKLY_PLAN)
 
 
 def _start_payload(message: Message) -> str:
@@ -70,8 +70,8 @@ def _start_payload(message: Message) -> str:
 async def _show_main_menu(message: Message, settings: Settings) -> None:
     await message.answer(
         "🏠 Rentify — квартиры в Бишкеке\n\n"
-        f"Доступ ко всем доступным контактам — {WEEK_PRICE} сом на 7 дней. "
-        "Выберите квартиру в витрине и нажмите «Номер».",
+        f"Один номер — {SINGLE_PRICE} сом. Все контакты — {WEEK_PRICE} сом на 7 дней. "
+        "Выберите квартиру в витрине и нажмите «Получить номер».",
         reply_markup=main_menu_keyboard(
             settings.support_bot_url,
             bot_username=settings.telegram_bot_username,
@@ -175,22 +175,22 @@ async def start_handler(
             text = (
                 "💳 Оплата\n\n"
                 f"{apartment_text}\n\n"
-                "Нажмите «Номер»."
+                "Нажмите «Получить номер»."
             )
         elif result.status == "awaiting_receipt":
             text = (
                 "💳 Оплата\n\n"
                 f"{apartment_text}\n\n"
-                "После оплаты нажмите «Номер»."
+                "После оплаты нажмите «Получить номер»."
             )
         elif result.status == "rejected":
             text = (
                 "💳 Откройте оплату повторно.\n\n"
                 f"{apartment_text}\n\n"
-                f"3 дня — {THREE_DAY_PRICE} сом, 7 дней — {WEEK_PRICE} сом."
+                f"один номер — {SINGLE_PRICE} сом, 7 дней — {WEEK_PRICE} сом."
             )
         else:
-            text = f"Доступ к контактам: 3 дня — {THREE_DAY_PRICE} сом, 7 дней — {WEEK_PRICE} сом."
+            text = f"Доступ к контактам: один номер — {SINGLE_PRICE} сом, 7 дней — {WEEK_PRICE} сом."
         reply_markup = private_payment_keyboard(
             apartment_id, signer=signer,
             payment_url=settings.weekly_finik_payment_url,
@@ -211,14 +211,14 @@ async def plan_handler(
     terms_consents: TermsConsentRepository | None = None,
 ) -> None:
     parts = (callback.data or "").split(":", 2)
-    if len(parts) != 3 or parts[1] not in {"w", "l", "t"}:
+    if len(parts) != 3 or parts[1] not in {"w", "l", "t", "s"}:
         await callback.answer("Недействительная кнопка.", show_alert=True)
         return
-    if parts[1] == "l":
+    if parts[1] in {"l", "t"}:
         await callback.answer("Этот тариф больше не доступен. Откройте оплату и выберите тариф.", show_alert=True)
         return
-    plan = THREE_DAY_PLAN if parts[1] == "t" else WEEKLY_PLAN
-    purpose = "plan-three-day" if plan == THREE_DAY_PLAN else "plan-week"
+    plan = SINGLE_PLAN if parts[1] == "s" else WEEKLY_PLAN
+    purpose = "plan-single" if plan == SINGLE_PLAN else "plan-week"
     payment_url, price = _payment_details(plan, settings)
     apartment_id = signer.verify_id(purpose, parts[2])
     if apartment_id is None:
@@ -305,9 +305,9 @@ async def terms_accept_handler(
         return
     await terms_consents.accept(callback.from_user.id)
     await callback.answer("Условия приняты.")
-    access = await service.payments.active_weekly_access(callback.from_user.id)
-    apartment = await service.apartments.get(apartment_id)
-    if access is not None and apartment is not None and apartment.phone:
+    access = await service.contact_status(callback.from_user.id, apartment_id)
+    apartment = access.apartment
+    if access.status == "approved" and apartment is not None and apartment.phone:
         await send_private_contact(
             bot,
             user_id=callback.from_user.id,
@@ -318,7 +318,7 @@ async def terms_accept_handler(
         return
     if callback.message:
         await callback.message.edit_text(
-            "Выберите срок доступа ко всем контактам:",
+            "Выберите тариф",
             reply_markup=private_payment_keyboard(
                 apartment_id,
                 signer=signer,
@@ -390,7 +390,7 @@ async def contact_handler(
         return
     if result.status == "pending":
         payment_url, price = _payment_details(result.plan, settings, signer=signer, apartment_id=apartment_id)
-        await callback.answer("Нажмите «Номер».", show_alert=True)
+        await callback.answer("Нажмите «Получить номер».", show_alert=True)
         if callback.message:
             try:
                 await callback.message.edit_reply_markup(
@@ -455,7 +455,7 @@ async def view_contact_handler(
     if result.status == "pending":
         payment_url, price = _payment_details(result.plan, settings, signer=signer, apartment_id=apartment_id)
         await callback.answer(
-            "После оплаты нажмите «Номер».",
+            "После оплаты нажмите «Получить номер».",
             show_alert=True,
         )
         if callback.message:
@@ -482,7 +482,7 @@ async def view_contact_handler(
         return
     if result.status == "awaiting_receipt":
         payment_url, price = _payment_details(result.plan, settings, signer=signer, apartment_id=apartment_id)
-        await callback.answer("После оплаты нажмите «Номер».", show_alert=True)
+        await callback.answer("После оплаты нажмите «Получить номер».", show_alert=True)
         if callback.message:
             await callback.message.edit_reply_markup(
                 reply_markup=payment_keyboard(
@@ -522,7 +522,7 @@ async def view_contact_handler(
         await callback.answer("Квартира больше недоступна.", show_alert=True)
         return
     await callback.answer(
-        "Оплатите доступ и нажмите «Номер».",
+        "Оплатите доступ и нажмите «Получить номер».",
         show_alert=True,
     )
     if callback.message:

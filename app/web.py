@@ -31,7 +31,7 @@ from app.listing_policy import RENT_MAX_PRICE
 from app.inventory import ALLOWED_ROOMS, MAX_PUBLICATIONS_PER_DAY, PUBLICATION_SPACING_MINUTES, REPOST_AFTER_HOURS
 from app.lalafo.auto_reply import LalafoAutoResponder
 from app.lalafo.models import LalafoAd
-from app.payment_plans import LIFETIME_PLAN, LIFETIME_PRICE, MONTH_PLAN, OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WEEK_PRICE, PERSONAL_PLAN, plan_price
+from app.payment_plans import SINGLE_PLAN, SINGLE_PRICE, LIFETIME_PLAN, LIFETIME_PRICE, MONTH_PLAN, OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WEEK_PRICE, PERSONAL_PLAN, plan_price
 from app.finik import (
     FinikClient,
     PRODUCTION_WEBHOOK_PUBLIC_KEY,
@@ -1482,6 +1482,7 @@ async def health() -> JSONResponse:
             "lalafo_inventory": hosted_feed.get("primary_feed", {"state": "starting", "runner": "koyeb"}),
             "listing_validity_days": MAX_LISTING_AGE_DAYS,
             "payment_receipt_required": False,
+            "single_contact_tariff": {"plan": SINGLE_PLAN, "price": SINGLE_PRICE, "scope": "apartment"},
             "contact_tariff": {"plan": WEEKLY_PLAN, "price": WEEK_PRICE, "expires": True, "days": 7, "storage": "persistent_ledger"},
             "lifetime_tariff": None,
             "payment_review": "ready" if settings.admin_user_id > 0 else "admin_missing",
@@ -1895,13 +1896,13 @@ async def miniapp_prepare_payment(payload: MiniAppRequest) -> dict[str, Any]:
 @app.post("/miniapp/api/discard", include_in_schema=False)
 async def miniapp_discard_prefetched_checkout(payload: MiniAppRequest) -> dict[str, Any]:
     """Drop a prefetched checkout the customer never opened (tariff switch)."""
-    settings, runtime, user, _ = _miniapp_context(payload)
+    settings, runtime, user, apartment_id = _miniapp_context(payload)
     plan = payload.plan or WEEKLY_PLAN
     if plan not in OFFERED_CONTACT_PLANS or not settings.xpay_auto_enabled:
         return {"discarded": False}
     from app.xpay import discard_unopened_checkout
     payments = runtime.workflow_data["payments"]
-    return {"discarded": await discard_unopened_checkout(payments.sessions, user_id=user.id, plan=plan)}
+    return {"discarded": await discard_unopened_checkout(payments.sessions, user_id=user.id, plan=plan, apartment_id=apartment_id)}
 
 
 @app.post("/miniapp/api/start", include_in_schema=False)
@@ -1969,7 +1970,7 @@ async def _start_miniapp_checkout(payload, background_tasks, context):
                 if previous_plan != plan:
                     await discard_unopened_checkout(
                         payment_sessions,
-                        user_id=user.id, plan=previous_plan,
+                        user_id=user.id, plan=previous_plan, apartment_id=apartment_id,
                     )
         try:
             submission = await service.begin_payment(
@@ -2121,7 +2122,9 @@ async def _deliver_verified_finik_access(
         elif payment_request.apartment is None:
             await runtime.bot.send_message(
                 payment_request.telegram_user_id,
-                "Оплата подтверждена автоматически. Доступ ко всем контактам открыт.",
+                ("Оплата подтверждена. Откройте выбранную карточку или напишите в поддержку."
+                 if payment_request.plan == SINGLE_PLAN else
+                 "Оплата подтверждена автоматически. Доступ ко всем контактам открыт."),
             )
         if payment_request.apartment is not None:
             from app.telegram.private_delivery import send_private_contact

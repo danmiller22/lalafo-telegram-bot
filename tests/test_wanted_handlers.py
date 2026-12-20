@@ -301,11 +301,11 @@ async def test_apartment_start_link_survives_cloud_signer_mismatch():
     )
 
     service.contact_status.assert_awaited_once_with(100, 152)
-    assert message.answer.await_args.args[0] == "Доступ к контактам: 3 дня — 299 сом, 7 дней — 499 сом."
+    assert message.answer.await_args.args[0] == "Доступ к контактам: один номер — 199 сом, 7 дней — 499 сом."
     markup = message.answer.await_args.kwargs["reply_markup"]
     assert [row[0].text for row in markup.inline_keyboard] == [
         "Доступ на 7 дней — 499 сом",
-        "Доступ на 3 дня — 299 сом",
+        "Один номер — 199 сом",
         "🔒 Политика конфиденциальности",
     ]
 
