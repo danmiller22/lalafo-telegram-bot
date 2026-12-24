@@ -170,7 +170,7 @@ async def _publish_item(settings, sessions, inventory, apartments, item) -> int 
         except (LalafoError, ValueError, TimeoutError):
             await inventory.finish_item(item.id, status='skipped', error='managed_public_check_unknown')
             return None
-    elif (not is_requested and stored.rooms == "1" and
+    elif (not is_requested and stored.rooms in SOURCE_ALLOWED_ROOMS and
           (not apartment.active or apartment.availability_status == "unavailable")):
         return await _skip(inventory, item.id, "source_unavailable")
     elif apartment.source_url.startswith(PUBLIC_SITE_PREFIXES):

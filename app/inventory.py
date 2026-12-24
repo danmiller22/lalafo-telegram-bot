@@ -22,7 +22,7 @@ from app.models import (
 from app.lalafo.exclusions import is_excluded_contact, is_excluded_agency, is_permanently_excluded, EXCLUDED_CONTACT_SUFFIXES
 from app.state import normalized_district, ListingIndex, ad_fingerprint
 from app.listing_quality import central_location_rank, district_priority, price_bucket, mix_prices, rental_value_band, price_mix_rank
-from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, seller_policy_eligible
+from app.listing_policy import rent_filter, PUBLIC_ROOMS, seller_policy_eligible
 from app.telegram.formatting import is_supported_source
 from app.shared_housing import SHARED_ROOMS, SHARED_MIN_PRICE, SHARED_MAX_PRICE
 from app.promotions import publications_in_window, queue_due_promotions, REQUESTED_WINDOW_PREFIX, PUBLIC_REPEAT_PRICES
@@ -286,12 +286,12 @@ def _pick_for_window(
                 district_counts.get(district, 0) // 2,
                 central_location_rank(item.district),
                 _seller_type(item) == "realtor",
+                *_room_mix_score(item.rooms, room_counts),
                 value_rank(item.price, item.rooms, item.district, medians or {}),
                 rental_value_band(item.price, item.rooms, getattr(item, "source_description", None)),
                 item.price,
                 district_priority(item.district) == 0,
                 _seller_type(item) == "realtor" and item.rooms != "1",
-                *_room_mix_score(item.rooms, room_counts),
                 not getattr(item, "active", True) or getattr(item, "availability_status", None) == "unavailable",
                 price_mix_rank(bucket, price_counts),
                 -district_priority(item.district),
@@ -351,7 +351,7 @@ def plan_period(
             seller_type=item.seller_type,
             owner_listing=item.owner_listing,
             price=item.price,
-            district=item.district,
+            district=item.district, rooms=item.rooms,
         )
     ]
     repeat_ids = set(repeat_apartment_ids or ()) if MAX_REPOSTS_PER_PERIOD else set()
@@ -466,9 +466,9 @@ async def _balanced_stock(session: AsyncSession, statement) -> list[Apartment]:
     """Keep a busy room type from crowding the other types out of the stock."""
     base = statement.where(_allowed_seller_filter(), Apartment.rooms.in_(ALLOWED_ROOMS))
     rows = []
-    shares = {"studio": MAX_FRESH_STOCK_LOAD // 3}
-    shares["1"] = MAX_FRESH_STOCK_LOAD - shares["studio"]
-    for rooms in ("1", "studio"):
+    shares = {"studio": MAX_FRESH_STOCK_LOAD // 3, "2": MAX_FRESH_STOCK_LOAD // 3}
+    shares["1"] = MAX_FRESH_STOCK_LOAD - sum(shares.values())
+    for rooms in PUBLIC_ROOMS:
         share = shares[rooms]
         agent_share = math.floor(share * REALTOR_STOCK_RESERVE_SHARE)
         rows.extend((await session.scalars(base.where(Apartment.rooms == rooms,
@@ -744,10 +744,6 @@ class InventoryRepository:
                 ApartmentInventoryQueue.status == "queued",
                 ApartmentInventoryQueue.apartment_id.in_(select(Apartment.id).where(Apartment.rooms == SHARED_ROOMS)),
             ).values(status="skipped", last_error="shared_disabled"))
-            await session.execute(update(ApartmentInventoryQueue).where(
-                ApartmentInventoryQueue.status == "queued",
-                ApartmentInventoryQueue.apartment_id.in_(select(Apartment.id).where(Apartment.rooms == "2")),
-            ).values(status="skipped", last_error="two_rooms_disabled"))
             invalid_room_ids = select(Apartment.id).where(
                 Apartment.rooms.not_in((*ALLOWED_ROOMS, SHARED_ROOMS))
             )
@@ -859,7 +855,7 @@ class InventoryRepository:
                     func.json_array_length(Apartment.photo_urls) > 0,
                     Apartment.id.not_in(active_queue_ids),
                     Apartment.fingerprint.not_in(queued_fingerprints),
-                    Apartment.price.between(25_000, OWNER_MAX_PRICE),
+                    rent_filter(Apartment),
                     Apartment.rooms.in_(ALLOWED_ROOMS),
                     Apartment.last_seen_at >= now - timedelta(days=2),
                 )
@@ -881,7 +877,7 @@ class InventoryRepository:
                     func.json_array_length(Apartment.photo_urls) > 0,
                     Apartment.id.not_in(active_queue_ids),
                     Apartment.fingerprint.not_in(queued_fingerprints),
-                    Apartment.price.between(25_000, OWNER_MAX_PRICE),
+                    rent_filter(Apartment),
                     Apartment.rooms.in_(ALLOWED_ROOMS),
                     Apartment.last_seen_at >= now - timedelta(days=HISTORICAL_STOCK_DAYS),
                 )
@@ -1082,7 +1078,7 @@ class InventoryRepository:
                 )
                 .values(status="queued", claimed_at=None, last_error="stale_claim")
             )
-            over_budget_ids = select(Apartment.id).where(Apartment.price > OWNER_MAX_PRICE)
+            over_budget_ids = select(Apartment.id).where(Apartment.rooms.in_(ALLOWED_ROOMS), ~rent_filter(Apartment))
             await session.execute(
                 update(ApartmentInventoryQueue)
                 .where(
@@ -1115,7 +1111,7 @@ class InventoryRepository:
             ).values(status="skipped", last_error="shared_disabled"))
             ineligible_apartment_ids = select(Apartment.id).where(
                 ~or_(
-                    (Apartment.rooms.in_(ALLOWED_ROOMS)) & Apartment.price.between(25_000, OWNER_MAX_PRICE),
+                    (Apartment.rooms.in_(ALLOWED_ROOMS)) & rent_filter(Apartment),
                     (Apartment.rooms == SHARED_ROOMS) & Apartment.price.between(SHARED_MIN_PRICE, SHARED_MAX_PRICE),
                 )
             )
@@ -1204,7 +1200,7 @@ class InventoryRepository:
                         ),
                         or_(
                             ApartmentInventoryQueue.window_key.startswith(REQUESTED_WINDOW_PREFIX),
-                            Apartment.rooms.in_(ALLOWED_ROOMS) & Apartment.price.between(25_000, OWNER_MAX_PRICE),
+                            Apartment.rooms.in_(ALLOWED_ROOMS) & rent_filter(Apartment),
                             (Apartment.rooms == SHARED_ROOMS) & Apartment.price.between(SHARED_MIN_PRICE, SHARED_MAX_PRICE),
                         ),
                         _supported_source_filter(),
@@ -1229,7 +1225,7 @@ class InventoryRepository:
                     seller_type=row[2],
                     owner_listing=row[2] == "owner",
                     price=row[3],
-                    district=row[1],
+                    district=row[1], rooms=row[5],
                 )
             ]
             # A first send always consumes an ordinary slot. Only previously
@@ -1306,11 +1302,11 @@ class InventoryRepository:
             medians = await daily_medians(session, now=now)
             selected_id = min(due_rows, key=lambda row: (
                 not row[4].startswith(REQUESTED_WINDOW_PREFIX),
+                *_room_mix_score(row[5], day_room_counts),
                 value_rank(row[3], row[5], row[1], medians),
                 rental_value_band(row[3], row[5], row[6]),
                 row[3],
                 row[2] == "realtor" and row[5] != "1",
-                *_room_mix_score(row[5], day_room_counts),
                 row[5] in recent_rooms,
                 bool(recent_rooms) and row[5] == recent_rooms[0],
                 not row[7] or row[8] == "unavailable",

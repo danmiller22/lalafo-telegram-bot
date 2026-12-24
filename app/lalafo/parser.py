@@ -329,7 +329,8 @@ def is_allowed(ad: LalafoAd, *, city: str, max_price: int, rooms: tuple[str, ...
         return False, "wrong_city"
     if ad.currency.upper() != "KGS":
         return False, "wrong_currency"
-    if ad.price <= 0 or ad.price > max_price:
+    from app.listing_policy import rent_ceiling
+    if ad.price <= 0 or ad.price > min(max_price, rent_ceiling(ad.rooms)):
         return False, "price"
     if not ad.district and ad.price < 25_000:
         return False, "missing_district_below_25000"

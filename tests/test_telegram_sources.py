@@ -280,7 +280,7 @@ def test_negative_agency_mentions_do_not_exclude_actual_owners(author):
     assert len(ads)==1 and ads[0].seller_type=='owner'
 
 
-@pytest.mark.parametrize("rooms,expected", [(1, True), (2, False)])
+@pytest.mark.parametrize("rooms,expected", [(1, True), (2, True), (3, False)])
 def test_kyrgyz_owner_offer(rooms, expected):
     html = _post(f"Бишкек. {rooms} бөлмө батир ижарага берилет. Үй ээсимин. 32 миң сом. 0705 123 456")
     ads = parse_telegram_apartments(html, now=datetime(2026,9,23,7,tzinfo=timezone.utc))

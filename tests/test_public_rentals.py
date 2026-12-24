@@ -22,7 +22,7 @@ def house(rooms=1, age=2, seller="Собственник", phone=PHONE):
            "image": [house_feed.PHOTOS + "abc1234567890.jpg"],
            "about": {"@type": "Apartment", "numberOfRooms": rooms, "address": {"addressLocality": "Бишкек"}},
            "offers": {"priceCurrency": "KGS", "price": 32000, "availability": "https://schema.org/InStock"}}
-    html = (f'<script type="application/ld+json">{json.dumps(obj)}</script><h1>Сдаётся 1 комн. квартира</h1>'
+    html = (f'<script type="application/ld+json">{json.dumps(obj)}</script><h1>Сдаётся {rooms} комн. квартира</h1>'
             f'<aside><a href="/user/1"><span>{seller}</span></a></aside>32 000 ⃀ / мес')
     return house_feed.parse_detail(html, URL, NOW)
 
@@ -37,14 +37,16 @@ def forum(section=305, text="Собственник", rooms="1-комнатна�
 
 def test_public_sources_require_owner_contact_and_current_offer():
     assert house().owner_listing and forum().owner_listing
-    assert not house(rooms=2) and not house(age=49) and not house(phone="") and not house(seller="Пользователь")
+    assert house(rooms=2).rooms == "2"
+    assert not house(rooms=3) and not house(age=49) and not house(phone="") and not house(seller="Пользователь")
     assert not forum(text="Сдана") and not forum(text="Без животных")
-    assert not forum(rooms="2-комнатная") and not forum(text="Собственник, посуточно")
+    assert forum(rooms="2-комнатная").rooms == "2"
+    assert not forum(rooms="3-комнатная") and not forum(text="Собственник, посуточно")
     assert forum(section=365).seller_type == "realtor" and not forum(section=365).owner_listing
 
 
 @pytest.mark.asyncio
-async def test_both_public_sources_reach_queue(repositories):
+async def test_both_public_sources_reach_queue(repositories, publication_clock):
     repo, _, sessions = repositories
     stats = await store_offers([house(), forum()], Settings(), repo, InventoryRepository(sessions))
     assert stats["stored"] == stats["queued"] == 2
@@ -158,7 +160,7 @@ async def test_stroka_owner_live_refresh_and_queue(repositories):
         repo, _, sessions = repositories
         stats = await store_offers([ad], Settings(), repo, InventoryRepository(sessions))
         assert stats["queued"] == 1
-        for key, value in dict(ownerType="Agency", userType="Rieltor", rooms=2, cost=46000,
+        for key, value in dict(ownerType="Agency", userType="Rieltor", rooms=3, cost=46000,
                                availabilityConfirmedAt="2020-01-01T10:00:00Z", region="Ош",
                                rentType="PerDay", buildingType="Дом").items():
             assert not stroka.candidate({**item, key: value}, datetime.now(timezone.utc))
@@ -167,3 +169,43 @@ async def test_stroka_owner_live_refresh_and_queue(repositories):
         data["description"] = PHONE
         item["ownerType"] = "Agency"
         assert await public_sources.refresh(client, url) is None
+
+
+@pytest.mark.asyncio
+async def test_myhouse_only_fresh_owner_with_public_phone_and_matching_budget():
+    import httpx
+    from app import myhouse, public_sources
+
+    url = myhouse.MYHOUSE + "2-komnaty-sobstvennik-123.html"
+    card = f'''<div class="j-item"><a href="{url}">2 комнаты, Собственник</a>
+        Частное лицо <span class="it-price">50 000 сом</span><div class="it-date">Сегодня</div></div>'''
+    obj = {"@type": "Product", "url": url, "image": ["https://myhouse.kg/files/images/items/test.jpg"],
+           "offers": {"priceCurrency": "KGS", "price": 50000}}
+    detail = f'''<h1>2 комнаты, Собственник</h1><div class="rp-vw-head-info">Бишкек</div>
+        <div class="vw-descr">Тип предложения: Собственник<br>Подселение: Без подселения<br>
+        На срок: от 1 года<br>Район: ЦУМ<br>{PHONE}</div>
+        <script type="application/ld+json">{json.dumps(obj)}</script>'''
+
+    def respond(request):
+        return httpx.Response(200, text=detail if str(request.url) == url else card)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        ad = await public_sources.refresh(client, url)
+        assert ad.owner_listing and ad.rooms == "2" and ad.price == 50000
+        detail = detail.replace(PHONE, "99x xxx xxxx")
+        assert await public_sources.refresh(client, url) is None
+    for invalid in (card.replace("2 комнаты", "1 комната"), card.replace("50 000", "50 001"),
+                    card.replace("Сегодня", "2 января"), card.replace("Собственник", "Агент")):
+        assert not myhouse.candidates(invalid, NOW)
+
+
+@pytest.mark.asyncio
+async def test_two_room_price_ceiling_from_collection_to_dispatch(repositories, publication_clock):
+    repo, _, sessions = repositories
+    inventory = InventoryRepository(sessions)
+    ads = [make_ad(lalafo_id=62000+i, rooms=room, price=price) for i, (room, price) in
+           enumerate([("1", 46000), ("studio", 50000), ("2", 50001), ("2", 50000)])]
+    stats = await store_offers(ads, Settings(), repo, inventory)
+    assert stats["stored"] == stats["queued"] == 1
+    claimed = await inventory.claim_due(now=datetime.now(timezone.utc) + timedelta(hours=1))
+    assert claimed and claimed.apartment.rooms == "2" and claimed.apartment.price == 50000

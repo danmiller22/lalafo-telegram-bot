@@ -7,7 +7,7 @@ import httpx
 
 from sqlalchemy import select,text,func
 from app.config import EXTRA_ROOM_ROUTES, INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
-from app.listing_policy import RENT_MAX_PRICE, matches_owner_route
+from app.listing_policy import TWO_ROOM_MAX_PRICE, RENT_MAX_PRICE, matches_owner_route
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState
 from app.inventory import InventoryRepository,as_utc,discovery_period_start,publication_window_open
 from app.lalafo.public_feed import PublicFeed,parsed_public_ad
@@ -152,7 +152,7 @@ async def refill(runtime, *, central_only=False):
         started = previous.value['last_started_at']
         page_start = int(previous.value.get('next_page', 1))
         source_cycle = int(previous.value.get('source_cycle', 0))
-    # The eight disjoint citywide queries cover both room types at every price.
+    # The disjoint citywide queries cover all room types at every price.
     # Resume a failed page rather than treating a timeout as the end of supply.
     cursor = None if central_only else previous.value.get("owner_cursor")
     retry_cursor = None
@@ -253,7 +253,7 @@ async def refill(runtime, *, central_only=False):
                             if source_id<=0 or source_id in seen:continue
                             seen.add(source_id)
                             price=int(raw.get('price') or 0)
-                            if not 25000<=price<=RENT_MAX_PRICE:continue
+                            if not 25000<=price<=TWO_ROOM_MAX_PRICE:continue
                             raw_items.append(raw)
                         stored_before_page = stored
                         for ad in await asyncio.gather(*(read(raw) for raw in raw_items)):

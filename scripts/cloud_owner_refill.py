@@ -7,7 +7,8 @@ import secrets
 import subprocess
 import httpx
 
-from app.config import get_settings, OWNER_ROOM_ROUTES, EXTRA_ROOM_ROUTES as MIXED_ROUTES, ADDITIONAL_SEARCH_URLS
+from app.listing_policy import TWO_ROOM_MAX_PRICE
+from app.config import TWO_ROOM_DISTRICTS, get_settings, OWNER_ROOM_ROUTES, EXTRA_ROOM_ROUTES as MIXED_ROUTES, ADDITIONAL_SEARCH_URLS
 from app.lalafo.public_feed import PublicFeed, parsed_public_ad
 from app.state import ListingIndex
 from scripts.publish_inventory import _valid
@@ -22,6 +23,7 @@ EXTRA_ROOM_ROUTES = (
     *(url.replace("/owner?", "?") for url in OWNER_ROOM_ROUTES[:2]),
     *MIXED_ROUTES,
     *ADDITIONAL_SEARCH_URLS,
+    *TWO_ROOM_DISTRICTS,
 )
 
 
@@ -58,7 +60,7 @@ async def gather(source):
                     raise ValueError("UnexpectedPage")
                 pages += 1
                 ids = {int(r["id"]) for r in data["items"] if r.get("id") and r.get("status_id") == 2
-                       and not r.get("hide_phone") and 25000 <= int(r.get("price") or 0) <= 45000} - seen
+                       and not r.get("hide_phone") and 25000 <= int(r.get("price") or 0) <= TWO_ROOM_MAX_PRICE} - seen
                 seen.update(ids)
                 for ad in await asyncio.gather(*(read(i) for i in sorted(ids))):
                     if ad and not index.contains(ad):

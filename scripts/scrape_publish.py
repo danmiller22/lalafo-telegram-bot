@@ -27,7 +27,7 @@ from app.lalafo.phone import mask_phone
 from app.models import Apartment
 from app.state import PostedState, ad_fingerprint, normalized_district
 from app.listing_quality import central_intersection, district_priority, mix_prices, rental_value_band
-from app.listing_policy import OWNER_MAX_PRICE, PUBLIC_ROOMS, listing_policy_eligible, matches_owner_route
+from app.listing_policy import OWNER_MAX_PRICE, TWO_ROOM_MAX_PRICE, PUBLIC_ROOMS, listing_policy_eligible, matches_owner_route
 from app.telegram.formatting import format_apartment
 from app.telegram.source_filter import is_lodging_listing
 from app.telegram.sources import (
@@ -89,7 +89,7 @@ CENTRAL_DISTRICT_TERMS = (
 )
 # Every discovery route and every detail-level policy check requires an owner.
 SOURCE_MIN_PRICE = 25_000
-SOURCE_MAX_PRICE = OWNER_MAX_PRICE
+SOURCE_MAX_PRICE = TWO_ROOM_MAX_PRICE
 SOURCE_ALLOWED_ROOMS = PUBLIC_ROOMS
 SOURCE_MIN_PHOTOS = 0
 SOURCE_MAX_POSTS_PER_RUN = 18
@@ -110,7 +110,7 @@ REALTOR_CANDIDATE_RESERVE_SHARE = 0.0
 OWNER_SHORTAGE_SEARCH_SECONDS = DISCOVERY_COLLECTION_BUDGET_SECONDS
 # Two-bedroom value range; retained limits are used by reporting helpers.
 TWO_BEDROOM_MIN_PRICE = 25_000
-TWO_BEDROOM_MAX_PRICE = OWNER_MAX_PRICE
+TWO_BEDROOM_MAX_PRICE = TWO_ROOM_MAX_PRICE
 TWO_BEDROOM_DAILY_LIMIT = 20
 TWO_BEDROOM_MAX_PER_RUN = 2
 MANAGED_PROFILE_MAX_PER_RUN = 3

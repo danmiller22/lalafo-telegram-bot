@@ -79,6 +79,10 @@ def rooms_keyboard(selected: set[str]) -> InlineKeyboardMarkup:
                         text=label("1", "1-комнатная"),
                         callback_data="matching:room:1",
                     ),
+                    InlineKeyboardButton(
+                        text=label("2", "2-комнатная"),
+                        callback_data="matching:room:2",
+                    ),
                 ],
                 [
                     InlineKeyboardButton(

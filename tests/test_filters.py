@@ -128,22 +128,22 @@ def test_missing_district_uses_labeled_demo_location_and_omits_deposit():
 def test_expanded_source_keeps_reposts_strictly_limited():
     settings = Settings(_env_file=None)
 
-    assert SOURCE_ALLOWED_ROOMS == ("studio", "1")
+    assert SOURCE_ALLOWED_ROOMS == ("studio", "1", "2")
     assert SOURCE_MAX_POSTS_PER_RUN == 18
     assert SOURCE_PUBLISH_SPACING_SECONDS == 150
     assert SOURCE_MAX_SEARCH_PAGES == 30
     assert SOURCE_MIN_PRICE == 25_000
-    assert SOURCE_MAX_PRICE == 45_000
+    assert SOURCE_MAX_PRICE == 50_000
     assert SOURCE_MIN_PHOTOS == 0
     assert MAX_REPOSTS_PER_RUN == 18
     assert SOURCE_REPOST_AFTER_HOURS == 168
     assert TWO_BEDROOM_MIN_PRICE == 25_000
-    assert TWO_BEDROOM_MAX_PRICE == 45_000
+    assert TWO_BEDROOM_MAX_PRICE == 50_000
     assert TWO_BEDROOM_DAILY_LIMIT == 20
     assert TWO_BEDROOM_MAX_PER_RUN == 2
-    assert settings.rooms == "studio,1"
+    assert settings.rooms == "studio,1,2"
     assert settings.min_price == 25_000
-    assert settings.max_price == 45_000
+    assert settings.max_price == 50_000
     assert settings.max_new_posts_per_run == 18
     assert settings.max_search_pages == 36
     assert settings.allow_no_district is True
@@ -830,7 +830,7 @@ def test_searches_cover_owner_mixed_and_agency_inventory():
     }
     from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES, INVENTORY_PRIORITY_DISTRICTS, EXTRA_ROOM_ROUTES
     extra = len(OWNER_ROOM_ROUTES) + len(OWNER_AREA_ROUTES)
-    assert extra == 64
+    assert extra == 64 + 5 + len(INVENTORY_OWNER_DISTRICTS)
     assert len(INVENTORY_SEARCH_URLS) == 19 + extra + len(EXTRA_ROOM_ROUTES) + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + len(INVENTORY_OWNER_DISTRICTS) + len(INVENTORY_MIXED_DISTRICTS)
     assert sum('/owner?' in url for url in INVENTORY_SEARCH_URLS) == 5 + extra + len(INVENTORY_OWNER_DISTRICTS)
     assert sum('/agent/real-estate-agency?' in url for url in INVENTORY_SEARCH_URLS) == 5
@@ -857,6 +857,6 @@ def test_source_rotation_covers_owner_and_unknown_sources():
     assert first_agency == agencies
 
 @pytest.mark.parametrize('rooms', ['studio', '1', '2'])
-@pytest.mark.parametrize('price,eligible', [(24999, False), (25000, True), (40000, True), (40001, True), (45000, True), (45001, False)])
+@pytest.mark.parametrize('price,eligible', [(24999, False), (25000, True), (40000, True), (40001, True), (45000, True), (45001, False), (50000, False), (50001, False)])
 def test_public_rent_price_boundaries_for_each_room_type(rooms, price, eligible):
-    assert listing_policy_eligible(make_ad(rooms=rooms, price=price, owner_listing=True, seller_type='owner')) is (eligible and rooms != "2")
+    assert listing_policy_eligible(make_ad(rooms=rooms, price=price, owner_listing=True, seller_type='owner')) is (eligible or (rooms == "2" and 45000 < price <= 50000))

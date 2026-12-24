@@ -61,17 +61,22 @@ async def store(apartments, body):
     blocked |= await apartments.duplicate_candidate_ids(
         candidates, repost_before=datetime.now(timezone.utc) - timedelta(hours=REPOST_AFTER_HOURS))
     added = []
+    two_room_ids = set()
     for ad in candidates:
         if ad.lalafo_id not in blocked:
             apartment = await apartments.upsert_discovered(ad)
             added.append(apartment.id)
+            if ad.rooms == "2":
+                two_room_ids.add(apartment.id)
     await inventory.schedule_period()
     async with sessions() as session:
         queued = await session.scalars(select(ApartmentInventoryQueue.apartment_id).where(
             ApartmentInventoryQueue.status == "queued", ApartmentInventoryQueue.apartment_id.in_(added)))
-        new_queued = len(queued.all())
+        queued_ids = set(queued.all())
     result = {"complete": True, "pages": int(payload["pages"]), "source_ids": int(payload["source_ids"]),
-              "eligible": len(ads), "new_owner_listings": len(added), "new_queued": new_queued,
+              "eligible": len(ads), "new_owner_listings": len(added), "new_queued": len(queued_ids),
+              "eligible_two_room": sum(ad.rooms == "2" for ad in ads),
+              "new_two_room": len(two_room_ids), "new_two_room_queued": len(two_room_ids & queued_ids),
               **await owner_supply_snapshot(sessions)}
     await finish_cycle(sessions, "cloud_owner_feed", result)
     return result

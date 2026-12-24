@@ -15,7 +15,7 @@ async def test_new_only_across_pages_and_runs(repositories, monkeypatch):
 
         async def detail(self, i):
             return make_ad(lalafo_id=i, owner_listing=i != 2, price=46000 if i == 3 else 32000,
-                           rooms="2" if i == 1 else "1")
+                           rooms="3" if i == 1 else "1")
 
     monkeypatch.setattr(refill_owners, "parsed_public_ad", lambda ad: ad)
     for new in (1, 0):
@@ -34,7 +34,7 @@ async def test_single_use_owner_batch(repositories):
     from app.owner_batch import authorize, consume, store
     apartments, _, sessions = repositories
     body = json.dumps({"source_ids": 2, "pages": 2, "ads": [
-        make_ad().model_dump(mode="json"),
+        make_ad(rooms="2", price=50000).model_dump(mode="json"),
         make_ad(lalafo_id=999, owner_listing=False).model_dump(mode="json")
     ]}).encode()
     assert not await consume(sessions, body)
@@ -44,6 +44,7 @@ async def test_single_use_owner_batch(repositories):
     assert not await consume(sessions, body)
     result = await store(apartments, body)
     assert result["new_owner_listings"] == result["new_queued"] == result["eligible"] == 1
+    assert result["eligible_two_room"] == result["new_two_room"] == result["new_two_room_queued"] == 1
     assert (await store(apartments, body))["new_owner_listings"] == 0
 
 
@@ -109,6 +110,6 @@ def test_cloud_sweep_includes_low_budget_and_distinct_owner_districts():
 
     routes = [dict(LalafoClient._search_params(url, 1)) for url in EXTRA_ROOM_ROUTES]
     assert {p["parameters[69][0]"] for p in routes if p["price[to]"] == "29999"
-            and "parameters[2149][0]" not in p} == {"15496", "2773"}
+            and "parameters[2149][0]" not in p} == {"15496", "2773", "2774"}
     districts = {p["parameters[357][0]"] for p in routes if p.get("parameters[2149][0]") == "19057"}
     assert len(districts) >= 14

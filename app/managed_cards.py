@@ -74,8 +74,8 @@ async def refresh_managed_card(client, binding, stored):
     room_param = params.get(69, {})
     room_label = str(room_param.get('value') or selected(69).get('value') or '').strip().casefold()
     room_id = room_param.get('value_id') or selected(69).get('id')
-    rooms = ({2773: '1', 15496: 'studio'}.get(room_id)
-             or {'1 комната': '1', 'студия': 'studio'}.get(room_label))
+    rooms = ({2773: '1', 2774: '2', 15496: 'studio'}.get(room_id)
+             or {'1 комната': '1', '2 комнаты': '2', 'студия': 'studio'}.get(room_label))
     if not rooms and room_id not in (2774, 2775, 2776, 2777, 2781, 30624):
         raise ValueError('managed_ad_room_data_unknown')
     if not rooms:

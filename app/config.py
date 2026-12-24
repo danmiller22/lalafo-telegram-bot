@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.listing_policy import RENT_MAX_PRICE
+from app.listing_policy import RENT_MAX_PRICE, TWO_ROOM_MAX_PRICE
 
 LALAFO_DISTRICT_FILTERS = (
     ("3-mkr", "30232"),
@@ -155,14 +155,22 @@ INVENTORY_MIXED_DISTRICTS = (
 )
 # Reach listings beyond the first combined page without relaxing seller checks.
 _OWNER_ROOM_BASE = _INVENTORY_BASE.removesuffix("studio/1-bedroom/")
+TWO_ROOM_ROUTES = tuple(
+    f"{_OWNER_ROOM_BASE}2-bedrooms/owner?price[from]={low}&price[to]={TWO_ROOM_MAX_PRICE if low == 45000 else low + 4999}"
+    for low in (25000, 30000, 35000, 40000, 45000)
+)
+TWO_ROOM_DISTRICTS = tuple(
+    f"{_OWNER_ROOM_BASE}2-bedrooms/{district}/owner?price[from]=25000&price[to]={TWO_ROOM_MAX_PRICE}"
+    for district in INVENTORY_OWNER_DISTRICTS
+)
 OWNER_ROOM_ROUTES = tuple(
     f"{_OWNER_ROOM_BASE}{room}/owner?price[from]={low}&price[to]={high}"
     for low, high in ((25000, 29999), (30000, 34999), (35000, 39999), (40000, RENT_MAX_PRICE))
     for room in ("1-bedroom", "studio")
-)
+) + TWO_ROOM_ROUTES
 # The 25–30k mixed band already exists in the base discovery plan.
 EXTRA_ROOM_ROUTES = tuple(route.replace("/owner?", "?") for route in OWNER_ROOM_ROUTES[2:])
-OWNER_AREA_ROUTES = tuple(
+OWNER_AREA_ROUTES = TWO_ROOM_DISTRICTS + tuple(
     f"{_OWNER_ROOM_BASE}{room}/{district}/owner?price[from]={low}&price[to]={high}"
     for district in INVENTORY_PRIORITY_DISTRICTS
     for room in ("1-bedroom", "studio")
@@ -290,8 +298,8 @@ class Settings(BaseSettings):
     apartment_publication_heartbeat_seconds: float = 60.0
     city: str = "Бишкек"
     min_price: int = 25_000
-    max_price: int = RENT_MAX_PRICE
-    rooms: str = "studio,1"
+    max_price: int = TWO_ROOM_MAX_PRICE
+    rooms: str = "studio,1,2"
     max_new_posts_per_run: int = 18
     max_search_pages: int = 36
     preferred_districts_only: bool = False

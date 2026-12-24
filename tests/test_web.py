@@ -152,7 +152,7 @@ async def test_health_and_authentication() -> None:
         assert policy["daily_target"] == 65 and policy["spacing_minutes"] == 21 * 60 / 65
         assert policy["central_batch_interval_hours"] == 2
         assert (policy["start"],policy["end"],policy["timezone"]) == ("05:00","02:00","Asia/Bishkek")
-        assert policy["allowed_sources"] == ["lalafo.kg", "t.me", "diesel.elcat.kg", "www.house.kg", "stroka.kg"]
+        assert policy["allowed_sources"] == ["lalafo.kg", "t.me", "diesel.elcat.kg", "www.house.kg", "stroka.kg", "myhouse.kg"]
         assert policy["seller_mix"]["mode"] == "owners_first_with_realtor_backfill"
         assert policy["single_photo_duplicate_guard"] and not policy["shared_housing"]["enabled"]
         assert data["apartment_scheduler"] == "disabled"

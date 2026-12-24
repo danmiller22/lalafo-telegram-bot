@@ -141,9 +141,10 @@ async def checkout(payload: AdvertisingDraft):
         raise HTTPException(400, "Проверьте район и описание объявления.")
     photos = []
     if payload.kind == "rental":
-        from app.listing_policy import RENT_MAX_PRICE
-        if payload.budget > RENT_MAX_PRICE:
-            raise HTTPException(400, f"Максимальная аренда для витрины — {RENT_MAX_PRICE:,} сом.".replace(",", " "))
+        from app.listing_policy import rent_ceiling
+        ceiling = rent_ceiling(payload.rooms)
+        if payload.budget > ceiling:
+            raise HTTPException(400, f"Максимальная аренда для витрины — {ceiling:,} сом.".replace(",", " "))
         if not payload.photos:
             raise HTTPException(400, "Добавьте хотя бы одно фото квартиры.")
         try:

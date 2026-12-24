@@ -170,6 +170,7 @@ def test_matching_filters_offer_only_requested_rooms_quick_districts_and_60k():
     assert [button.callback_data for button in room_buttons] == [
         "matching:room:studio",
         "matching:room:1",
+        "matching:room:2",
     ]
 
     seller_buttons = [

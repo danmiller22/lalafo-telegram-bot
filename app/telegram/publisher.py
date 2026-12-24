@@ -14,7 +14,7 @@ from app.security import TokenSigner
 from app.telegram.formatting import NO_LINK_PREVIEW, is_confirmed_owner, format_public_apartment, is_supported_source
 from app.telegram.keyboards import apartment_keyboard
 
-from app.listing_policy import RENT_MAX_PRICE, PUBLIC_ROOMS, author_policy_eligible
+from app.listing_policy import rent_ceiling, PUBLIC_ROOMS, author_policy_eligible
 from app.lalafo.exclusions import is_excluded_agency, is_permanently_excluded
 
 logger = logging.getLogger(__name__)
@@ -149,7 +149,7 @@ class TelegramPublisher:
             chat_id=self.chat_id, photo=BufferedInputFile(bytes(data), filename="apartment.jpg"))
 
     async def publish(self, apartment_id: int, ad: LalafoAd, *, reply_markup: InlineKeyboardMarkup | None = None, archived: bool = False) -> Message:
-        if ad.price > RENT_MAX_PRICE:
+        if ad.price > rent_ceiling(ad.rooms):
             raise TelegramPublishError("Apartment exceeds the publication price ceiling")
         if archived:
             reply_markup = InlineKeyboardMarkup(inline_keyboard=[[
@@ -164,7 +164,7 @@ class TelegramPublisher:
         if is_excluded_agency(ad):
             raise TelegramPublishError("Excluded agency source")
         if ad.rooms not in PUBLIC_ROOMS:
-            raise TelegramPublishError("Only studios and one-room apartments are allowed")
+            raise TelegramPublishError("Only studios, one-room and two-room apartments are allowed")
         # A bad remote image can hold Telegram's media fetch open for minutes.
         # A compact single album gives renters enough context and keeps one
         # listing from blocking the publication queue.

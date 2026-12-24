@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 
 from app.lalafo.models import LalafoAd
 from app.telegram.source_filter import is_lodging_offer, is_owner_offer
-from app.listing_policy import PUBLIC_ROOMS, RENT_MIN_PRICE, RENT_MAX_PRICE
+from app.listing_policy import PUBLIC_ROOMS, RENT_MIN_PRICE, rent_ceiling
 from app.shared_housing import SHARED_ROOMS, SHARED_MIN_PRICE, SHARED_MAX_PRICE, shared_offer
 
 
@@ -196,6 +196,8 @@ def _telegram_rooms(text: str) -> str | None:
     kyrgyz = re.search(r"\b([12])\s*[-‑–—]?\s*б[өо]лм[өо](?:л[үүу]+)?\b", text, re.I)
     if kyrgyz:
         return kyrgyz.group(1)
+    if re.search(r"\b(?:двухкомнатн\w*|двушк\w*)\b", text, re.I):
+        return "2"
     if re.search(r"\b(?:однокомнатн\w*|однушк\w*)\b", text, re.I):
         return "1"
     if re.search(r"\bстуди(?:я|ю|и)\b", text, re.I):
@@ -333,7 +335,7 @@ def parse_telegram_apartments(
                 phone = _telegram_phone(url)
                 if phone:
                     break
-        minimum, maximum = (SHARED_MIN_PRICE, SHARED_MAX_PRICE) if shared else (RENT_MIN_PRICE, RENT_MAX_PRICE)
+        minimum, maximum = (SHARED_MIN_PRICE, SHARED_MAX_PRICE) if shared else (RENT_MIN_PRICE, rent_ceiling(rooms))
         if price is None or not minimum <= price <= maximum:
             note("missing_or_out_of_range_price")
             continue

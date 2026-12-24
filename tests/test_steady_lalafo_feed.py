@@ -21,7 +21,7 @@ def test_strict_feed_policy():
     assert _valid(make_ad(),settings)[0]
     for changes in [dict(lalafo_id=115809037),dict(source_title='тел 0 (700) 014-496'),
                     dict(source_description='Salut.kg'),dict(price=45001),dict(price=24999),
-                    dict(rooms='2'),dict(city='Ош'),dict(no_subletting=False)]:
+                    dict(rooms='2',price=50001),dict(rooms='3'),dict(city='Ош'),dict(no_subletting=False)]:
         assert not _valid(make_ad(**changes),settings)[0]
 
 
@@ -313,7 +313,7 @@ def test_full_reserve_still_searches_fresh_central_offers():
     assert len(full_plan) == len(CENTRAL_FRESH_ROUTES) + 12
     assert sum("/owner?" in url for url, _ in full_plan) == 9
     from app.config import OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
-    covered = {url for cycle in range(19) for url, _ in refill_search_plan(40, 1, cycle)}
+    covered = {url for cycle in range((len(OWNER_AREA_ROUTES) + 2) // 3) for url, _ in refill_search_plan(40, 1, cycle)}
     assert set(OWNER_ROOM_ROUTES + OWNER_AREA_ROUTES) <= covered
     assert "/owner?" not in full_plan[-1][0]
     assert any('/bulvar-erkindik?' in route for route, _ in full_plan)

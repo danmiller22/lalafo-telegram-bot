@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 
 from app.lalafo.exclusions import is_excluded_agency
 from app.lalafo.models import LalafoAd
-from app.listing_policy import RENT_MAX_PRICE, RENT_MIN_PRICE
+from app.listing_policy import PUBLIC_ROOMS, rent_ceiling, RENT_MIN_PRICE
 from app.location import source_location
 from app.public_sources import DIESEL as TOPIC
 from app.shared_housing import shared_offer
@@ -20,9 +20,9 @@ SECTIONS = (305, 365)
 PHOTO = re.compile(r"https://diesel\.elcat\.kg/uploads/monthly_\d{2}_\d{4}/[\w.-]+\.(?:jpg|jpeg|png|webp)", re.I)
 OFFER = re.compile(r"\b(?:сдам|сдаю|сда[её]тся|сда[её]м|в аренду)\b", re.I)
 WRONG = re.compile(r"\b(?:сдан[аоы]?|снят[аоы]?|закрыт[аоы]?|неактуальн\w*|сниму|ищу|прода\w*|"
-                   r"общежит\w*|времян\w*|временк\w*|двуш\w*|евро[- ]?дв\w*|двухком\w*|"
+                   r"общежит\w*|времян\w*|временк\w*|тр[её]ш\w*|евро[- ]?тр\w*|тр[её]хком\w*|"
                    r"ош[ае]?|балыкчы|иссык[- ]кул\w*|токмок\w*|каракол\w*|кант[еа]?)\b"
-                   r"|\b[2-9]\s*[-хx ]*\s*к(?:ом\w*|в)?\b|\bне\s+актуальн|\bсда\w*\s+комнату?\b", re.I)
+                   r"|\b[3-9]\s*[-хx ]*\s*к(?:ом\w*|в)?\b|\bне\s+актуальн|\bсда\w*\s+комнату?\b", re.I)
 CITY = re.compile(r"\b(?:бишкек\w*|восток[- ]?5|бишкек[- ]?парк|дордой плаза|верхний джал|асанбай|"
                   r"тунгуч|аламе[дт]ин[- ]?1|юг[- ]?2|политех|моссовет)\b", re.I)
 
@@ -34,7 +34,7 @@ def topic_ids(html):
         title = link.get_text(" ", strip=True)
         match = re.search(r"[?&]showtopic=(\d+)", link["href"])
         if (match and not WRONG.search(title) and
-                re.search(r"квартир|студи|однуш|одноком|\b1\s*[- ]?\s*к", title, re.I)):
+                re.search(r"квартир|студи|однуш|двуш|одноком|двухком|\b[12]\s*[- ]?\s*к", title, re.I)):
             ids.append(match[1])
     return list(dict.fromkeys(ids))[:18]
 
@@ -61,7 +61,7 @@ def parse_topic(html, url, now):
         quote.decompose()
     title = heading.get_text(" ", strip=True)
     text = title + "\n" + body.get_text("\n", strip=True)
-    if (not OFFER.search(text) or not re.search(r"квартир|\bкв\.|студи|однуш", text, re.I)
+    if (not OFFER.search(text) or not re.search(r"квартир|\bкв\.|студи|однуш|двуш", text, re.I)
             or WRONG.search(text) or shared_offer(text) or is_lodging_offer(text)
             or re.search(r"\$|\b(?:usd|доллар\w*)\b", text, re.I)):
         return None
@@ -71,7 +71,7 @@ def parse_topic(html, url, now):
     rooms, phone, price = _telegram_rooms(text), _telegram_phone(text), _telegram_price(text)
     photos = list(dict.fromkeys(img["src"] for img in post.select("img.attach[src]")
                                 if PHOTO.fullmatch(img["src"])))
-    if not (rooms in {"1", "studio"} and phone and photos and price and RENT_MIN_PRICE <= price <= RENT_MAX_PRICE):
+    if not (rooms in PUBLIC_ROOMS and phone and photos and price and RENT_MIN_PRICE <= price <= rent_ceiling(rooms)):
         return None
     sections = {int(m[1]) for a in soup.select("a[href*=showforum]")
                 if (m := re.search(r"[?&]showforum=(305|365)\b", a["href"]))}

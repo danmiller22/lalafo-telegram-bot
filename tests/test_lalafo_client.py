@@ -286,20 +286,20 @@ def test_inventory_search_includes_studios_and_one_room():
     for url in INVENTORY_SEARCH_URLS:
         params = LalafoClient._search_params(url, 1)
         room_ids = {value for key,value in params if key.startswith("parameters[69]")}
-        assert room_ids in ({"15496", "2773"}, {"15496"}, {"2773"})
+        assert room_ids in ({"15496", "2773"}, {"15496"}, {"2773"}, {"2774"})
         room_specific += len(room_ids) == 1
     from app.config import INVENTORY_PRIORITY_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES, EXTRA_ROOM_ROUTES
-    assert room_specific == 4 + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + 64 + 6
+    assert room_specific == 4 + 4 * len(INVENTORY_PRIORITY_DISTRICTS) + len(OWNER_ROOM_ROUTES + OWNER_AREA_ROUTES + EXTRA_ROOM_ROUTES)
     new = {tuple(LalafoClient._search_params(url, 1)) for url in EXTRA_ROOM_ROUTES}
-    assert len(new) == 6
+    assert len(new) == 11
     assert new.isdisjoint(tuple(LalafoClient._search_params(url, 1)) for url in INVENTORY_SEARCH_URLS if url not in EXTRA_ROOM_ROUTES)
     queries = set()
     for url in OWNER_ROOM_ROUTES + OWNER_AREA_ROUTES:
         params = dict(LalafoClient._search_params(url, 1))
         assert params["parameters[2149][0]"] == "19057"
-        assert 25000 <= int(params["price[from]"]) <= int(params["price[to]"]) <= 45000
+        assert 25000 <= int(params["price[from]"]) <= int(params["price[to]"]) <= (50000 if params["parameters[69][0]"] == "2774" else 45000)
         queries.add(tuple(params.items()))
-    assert len(queries) == 64
+    assert len(queries) == len(OWNER_ROOM_ROUTES + OWNER_AREA_ROUTES)
 
 @pytest.mark.asyncio
 async def test_detail_html_parser_does_not_block_customer_event_loop(monkeypatch):
@@ -345,10 +345,10 @@ def test_district_inventory_sources_apply_distinct_geographic_filters():
     from app.config import INVENTORY_PRIORITY_DISTRICTS
     for district in INVENTORY_PRIORITY_DISTRICTS:
         sources = [url for url in INVENTORY_SEARCH_URLS if f'/{district}/owner?' in url]
-        assert len(sources) == 5
+        assert len(sources) == 6
         for url in sources:
             params = dict(LalafoClient._search_params(url, 1))
             assert len([k for k in params if k.startswith('parameters[357]')]) == 1
             assert (params['price[from]'], params['price[to]']) in {
-                ('25000', '45000'), ('25000', '34999'), ('35000', '45000'),
+                ('25000', '50000'), ('25000', '45000'), ('25000', '34999'), ('35000', '45000'),
             }

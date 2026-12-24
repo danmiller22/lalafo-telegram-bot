@@ -10,7 +10,7 @@ from bs4 import BeautifulSoup
 
 from app.lalafo.exclusions import is_excluded_agency, is_excluded_contact
 from app.lalafo.models import LalafoAd
-from app.listing_policy import RENT_MIN_PRICE, RENT_MAX_PRICE
+from app.listing_policy import RENT_MIN_PRICE, rent_ceiling
 from app.public_sources import STROKA
 from app.shared_housing import shared_offer
 from app.telegram.source_filter import is_lodging_offer
@@ -19,7 +19,7 @@ from app.telegram.sources import _telegram_phone, _telegram_source_id
 SEARCH = "https://stroka.kg/arenda"
 PHOTO = "https://api.stroka.kg/UploadsImages/"
 WRONG = re.compile(r"\b(?:сдан[аоы]?|неактуальн\w*|посуточно|агентство|ри[еэ]лтор|комиссия|"
-                   r"двухком\w*|двуш\w*|[2-9]\s*[-х ]*ком\w*|не\s+собственник)\b", re.I)
+                   r"тр[её]хком\w*|тр[её]ш\w*|[3-9]\s*[-х ]*ком\w*|не\s+собственник)\b", re.I)
 
 
 def parse_page(html, page):
@@ -39,9 +39,9 @@ def candidate(item, now):
     if (item.get("category") != "Rent" or item.get("rentType") != "PerMonth"
             or item.get("buildingType") != "Квартира" or item.get("region") != "Бишкек"
             or item.get("ownerType") != "Owner" or item.get("userType") != "Owner"
-            or item.get("agencyId") or item.get("rooms") != 1
+            or item.get("agencyId") or item.get("rooms") not in (1, 2)
             or not isinstance(item.get("cost"), int)
-            or not RENT_MIN_PRICE <= item["cost"] <= RENT_MAX_PRICE):
+            or not RENT_MIN_PRICE <= item["cost"] <= rent_ceiling(str(item["rooms"]))):
         return None
     try:
         confirmed = datetime.fromisoformat(str(item.get("availabilityConfirmedAt")))
@@ -64,7 +64,7 @@ def parse_detail(html, url, item, confirmed):
         return None
     offer = data.get("offers") or {}
     rooms = [p.get("value") for p in data.get("additionalProperty", []) if p.get("name") == "Комнат"]
-    if (rooms != [1] or offer.get("priceCurrency") != "KGS" or offer.get("price") != item["cost"]
+    if (rooms != [item["rooms"]] or offer.get("priceCurrency") != "KGS" or offer.get("price") != item["cost"]
             or offer.get("url") != url or offer.get("availability") != "https://schema.org/InStock"
             or offer.get("businessFunction") != "https://schema.org/LeaseOut"):
         return None
@@ -76,7 +76,7 @@ def parse_detail(html, url, item, confirmed):
     if not phone or not photos or WRONG.search(text) or shared_offer(text) or is_lodging_offer(text):
         return None
     ad = LalafoAd(lalafo_id=_telegram_source_id("stroka:" + url), source_url=url, phone=phone,
-                  price=item["cost"], currency="KGS", rooms="1", district=item.get("district"),
+                  price=item["cost"], currency="KGS", rooms=str(item["rooms"]), district=item.get("district"),
                   city="Бишкек", photo_urls=photos, category_id=2044, no_subletting=True,
                   owner_listing=True, seller_type="owner", source_title=title,
                   source_description=description, source_updated_at=confirmed,

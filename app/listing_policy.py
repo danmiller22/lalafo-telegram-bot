@@ -5,10 +5,23 @@ import re
 from typing import Any
 
 
-PUBLIC_ROOMS = ("studio", "1")
+PUBLIC_ROOMS = ("studio", "1", "2")
 
 RENT_MIN_PRICE = 25_000
 RENT_MAX_PRICE = 45_000
+TWO_ROOM_MAX_PRICE = 50_000
+
+
+def rent_ceiling(rooms):
+    return TWO_ROOM_MAX_PRICE if rooms == "2" else RENT_MAX_PRICE
+
+
+def rent_filter(model):
+    """SQL equivalent of the public room and price policy."""
+    return ((model.rooms.in_(("studio", "1")) & model.price.between(RENT_MIN_PRICE, RENT_MAX_PRICE))
+            | ((model.rooms == "2") & model.price.between(RENT_MIN_PRICE, TWO_ROOM_MAX_PRICE)))
+
+
 OWNER_MIN_PRICE = REALTOR_MIN_PRICE = RENT_MIN_PRICE
 OWNER_MAX_PRICE = REALTOR_MAX_PRICE = RENT_MAX_PRICE
 
@@ -57,9 +70,9 @@ def author_policy_eligible(*, seller_type: str | None, owner_listing: bool) -> b
 
 
 def seller_policy_eligible(
-    *, seller_type: str | None, owner_listing: bool, price: int, district: str | None
+    *, seller_type: str | None, owner_listing: bool, price: int, district: str | None, rooms: str = "1"
 ) -> bool:
-    return author_policy_eligible(seller_type=seller_type, owner_listing=owner_listing) and OWNER_MIN_PRICE <= price <= OWNER_MAX_PRICE
+    return author_policy_eligible(seller_type=seller_type, owner_listing=owner_listing) and OWNER_MIN_PRICE <= price <= rent_ceiling(rooms)
 
 
 def listing_policy_eligible(ad: Any) -> bool:
@@ -71,5 +84,5 @@ def listing_policy_eligible(ad: Any) -> bool:
         seller_type=getattr(ad, "seller_type", "unknown"),
         owner_listing=bool(getattr(ad, "owner_listing", False)),
         price=int(getattr(ad, "price", 0) or 0),
-        district=getattr(ad, "district", None),
+        district=getattr(ad, "district", None), rooms=ad.rooms,
     )

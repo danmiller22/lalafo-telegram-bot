@@ -42,7 +42,7 @@ async def test_empty_due_queue_borrows_one_future_row_and_keeps_shared_gap(repos
 @pytest.mark.parametrize('changes',[
     {'phone':'0703 108 500'}, {'source_description':'Контакт: 0700-014-496'},
     {'source_description':'Агентство Салют'}, {'lalafo_id':115809037},
-    {'price':45001},{'photo_urls':[]},{'rooms':'2'},
+    {'price':45001},{'photo_urls':[]},{'rooms':'3'}, {'rooms':'2', 'price':50001},
 ])
 async def test_future_recovery_never_relaxes_filters(repositories,changes):
     apartments,_,sessions=repositories

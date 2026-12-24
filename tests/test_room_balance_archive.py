@@ -35,7 +35,7 @@ async def test_stock_loading_reserves_space_for_each_room_type(repositories, mon
     monkeypatch.setattr(inventory, "MAX_FRESH_STOCK_LOAD", 6)
     async with sessions() as session:
         rows = await _balanced_stock(session, select(Apartment).order_by(Apartment.id))
-    assert Counter(row.rooms for row in rows) == {"studio":2, "1":2}
+    assert Counter(row.rooms for row in rows) == {"studio":2, "1":2, "2":2}
 
 
 @pytest.mark.asyncio
@@ -110,4 +110,4 @@ async def test_stock_loading_prioritizes_one_room_when_all_types_available(repos
     monkeypatch.setattr(inventory, "MAX_FRESH_STOCK_LOAD", 8)
     async with sessions() as session:
         rows = await _balanced_stock(session, select(Apartment).order_by(Apartment.id))
-    assert Counter(row.rooms for row in rows) == {"1": 6, "studio": 2}
+    assert Counter(row.rooms for row in rows) == {"1": 4, "studio": 2, "2": 2}
