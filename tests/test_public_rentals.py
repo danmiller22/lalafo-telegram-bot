@@ -114,3 +114,56 @@ async def test_diesel_transient_retry_and_access_stop(monkeypatch, status, retri
     assert report["retries"] == retries
     assert requests.count(diesel.TOPIC + "42") == 1 + retries
     assert report["errors"] == 1 - checked
+
+
+def test_house_owner_route_drops_agents():
+    card = '<article><a href="/details/abc-123">32 000 ⃀ / мес</a><span>{}</span>' + PHONE + '</article>'
+    assert house_feed.candidates(card.format("Собственник"), owners_only=True)
+    assert not house_feed.candidates(card.format("Агент"), owners_only=True)
+    truncated = card.format("Собственник").replace(PHONE, "")
+    assert house_feed.candidates(truncated, owners_only=True)
+    assert not house_feed.candidates(truncated)
+    assert house(phone="") is None
+
+
+@pytest.mark.asyncio
+async def test_stroka_owner_live_refresh_and_queue(repositories):
+    import httpx
+    from app import stroka, public_sources
+
+    item = dict(id="10000000-0000-4000-8000-000000000001", buildingType="Квартира",
+                category="Rent", rentType="PerMonth", region="Бишкек", district="Восток-5",
+                ownerType="Owner", userType="Owner", rooms=1, cost=32000,
+                createdAt=datetime.now(timezone.utc).isoformat(),
+                availabilityConfirmedAt=datetime.now(timezone.utc).isoformat())
+    url = stroka.STROKA + item["id"]
+    data = {"url": url, "name": "Сдаётся квартира", "description": PHONE,
+            "image": [stroka.PHOTO + "sample-image-123.jpg"],
+            "additionalProperty": [{"name": "Комнат", "value": 1}],
+            "offers": {"url": url, "priceCurrency": "KGS", "price": 32000,
+                       "availability": "https://schema.org/InStock",
+                       "businessFunction": "https://schema.org/LeaseOut"}}
+
+    def respond(request):
+        if str(request.url) == stroka.SEARCH:
+            page = dict(page=1, pageSize=12, totalCount=1, items=[item], pinnedAds=[item])
+            chunk = json.dumps([1, json.dumps({"initialData": page}, separators=(",", ":"))])
+            return httpx.Response(200, text=f'<script>self.__next_f.push({chunk})</script>')
+        assert str(request.url) == url
+        return httpx.Response(200, text=f'<script type="application/ld+json">{json.dumps(data)}</script>')
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        ad = await public_sources.refresh(client, url)
+        assert ad.owner_listing and ad.seller_type == "owner"
+        repo, _, sessions = repositories
+        stats = await store_offers([ad], Settings(), repo, InventoryRepository(sessions))
+        assert stats["queued"] == 1
+        for key, value in dict(ownerType="Agency", userType="Rieltor", rooms=2, cost=46000,
+                               availabilityConfirmedAt="2020-01-01T10:00:00Z", region="Ош",
+                               rentType="PerDay", buildingType="Дом").items():
+            assert not stroka.candidate({**item, key: value}, datetime.now(timezone.utc))
+        data["description"] = ""
+        assert await public_sources.refresh(client, url) is None
+        data["description"] = PHONE
+        item["ownerType"] = "Agency"
+        assert await public_sources.refresh(client, url) is None

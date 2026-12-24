@@ -368,7 +368,11 @@ async def test_timed_out_source_skips_old_snapshot_and_publishes_next_card(repos
     monkeypatch.setattr(publisher,'InventoryRepository',lambda *args:inventory)
     monkeypatch.setattr(publisher,'Bot',lambda **kwargs:bot)
     monkeypatch.setattr(publisher,'TelegramPublisher',lambda *args,**kwargs:send)
+    # The one-second deadline tests queue progress, not Telegram network latency.
+    check_telegram = AsyncMock(return_value=("active", "source_available"))
+    monkeypatch.setattr("app.availability.AvailabilityService._check_telegram", check_telegram)
     assert await asyncio.wait_for(publisher.run(sessions=sessions),timeout=1)==0
+    check_telegram.assert_awaited_once_with(fresh.source_url)
     inventory.finish_item.assert_any_await(1,status='skipped',error='stale_TimeoutError')
     inventory.finish_item.assert_any_await(2,status='published')
     send.publish.assert_awaited_once()

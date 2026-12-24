@@ -906,6 +906,7 @@ async def _run_hosted_apartment_scheduler() -> None:
     from app.profile_originals import run_profile_originals
     from app.requested_card_repeats import run_requested_card_repeats
     collector_specs = [(partial(run_public_feed, key="diesel_feed"), "diesel-feed"),
+                       (partial(run_public_feed, key="stroka_feed"), "stroka-feed"),
                        (partial(run_public_feed, key="house_feed"), "house-feed"), (run_rental_feed, "rental-feed"), (run_profile_originals, "profile-originals"),
                        (run_telegram_feed, "telegram-feed"), (run_central_feed, "central-feed"),
                        (run_requested_card_repeats, "requested-card-repeats")]
@@ -1461,7 +1462,7 @@ async def health() -> JSONResponse:
         from sqlalchemy import select
         async with _bot_runtime.workflow_data["apartments"].sessions() as session:
             states = (await session.scalars(select(RentalFeedState).where(
-                RentalFeedState.key.in_(["house_feed", "diesel_feed", "cloud_owner_feed", "primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve", "dec13_repeats"])
+                RentalFeedState.key.in_(["stroka_feed", "house_feed", "diesel_feed", "cloud_owner_feed", "primary_feed", "telegram_feed", "central_feed", "profile_originals", "district_medians", "business_monitor", "queue_reserve", "dec13_repeats"])
             ))).all()
             hosted_feed = {row.key: row.value for row in states}
     return JSONResponse(
@@ -1515,7 +1516,7 @@ async def health() -> JSONResponse:
             "publication_policy": {
                 "daily_target": MAX_PUBLICATIONS_PER_DAY, "max_rent_price": RENT_MAX_PRICE, "start": "05:00", "end": "02:00",
                 "timezone": "Asia/Bishkek", "spacing_minutes": PUBLICATION_SPACING_MINUTES, "central_batch_interval_hours": 2, "watermark_check": False,
-                "repeat_after_hours": REPOST_AFTER_HOURS, "allowed_sources": ["lalafo.kg", "t.me", "diesel.elcat.kg", "www.house.kg"],
+                "repeat_after_hours": REPOST_AFTER_HOURS, "allowed_sources": ["lalafo.kg", "t.me", "diesel.elcat.kg", "www.house.kg", "stroka.kg"],
                 "feed_runner": "koyeb", "minimum_reserve": 20,
                 "selection_priority": "named_center_then_value_then_price",
                 "market_preference": {"refresh": "daily", "max_median_ratio": 1.1, "minimum_samples": 5},
@@ -1525,8 +1526,8 @@ async def health() -> JSONResponse:
                 "requested_cards": {"total_publications": 2, "duration_hours": 24, "minimum_gap_hours": 48, "approved_repeat_gap_hours": 3, "included_in_daily_target": False, "initial_send_counts": True},
                 "telegram_source_channels": len(settings.telegram_source_channels),
                 "source_summary": {
-                    "total_sources": 3 + len(settings.telegram_source_channels),
-                    "diesel_sections": 2, "house_kg_sources": 1,
+                    "total_sources": 4 + len(settings.telegram_source_channels),
+                    "diesel_sections": 2, "house_kg_sources": 1, "stroka_sources": 1,
                     "lalafo_sources": 1,
                     "telegram_sources": len(settings.telegram_source_channels),
                     "lalafo_search_routes": len(INVENTORY_SEARCH_URLS),

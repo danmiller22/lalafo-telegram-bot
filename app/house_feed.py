@@ -18,12 +18,13 @@ from app.telegram.sources import _telegram_phone, _telegram_source_id
 
 BASE = "https://www.house.kg"
 SEARCH = BASE + "/snyat-kvartiru?town=2&rooms=1&page="
+OWNER_SEARCH = SEARCH.replace("&page=", "&is_owner=1&page=")
 DETAIL = re.compile(re.escape(PREFIX) + r"[a-zA-Z0-9-]+")
 PRICE = re.compile(r"(?<!\d)(\d{2})\s?(\d{3})\s*⃀\s*/\s*мес")
 PHOTOS = "https://cdn.house.kg/house/images/"
 
 
-def candidates(html):
+def candidates(html, *, owners_only=False):
     soup = BeautifulSoup(html, "html.parser")
     cards = soup.select("article")
     if not cards:
@@ -36,7 +37,11 @@ def candidates(html):
         if not link or not price or not RENT_MIN_PRICE <= int(''.join(price.groups())) <= RENT_MAX_PRICE:
             continue
         url = BASE + link["href"]
-        if DETAIL.fullmatch(url) and _telegram_phone(text):
+        if owners_only and "Собственник" not in card.stripped_strings:
+            continue
+        # Preview text may truncate the contact. A full owner detail still
+        # needs a public phone in its description, verified again before send.
+        if DETAIL.fullmatch(url) and (owners_only or _telegram_phone(text)):
             result.append(url)
     return result
 
@@ -109,24 +114,40 @@ async def discover(report):
     start = 3 + 4 * (int(datetime.now(timezone.utc).timestamp() // 1800) % 6)
     urls = {}
     ads = []
+    report.update(owner_pages=0, owner_candidates=0, owners_verified=0)
+    deadline = asyncio.get_running_loop().time() + 130
     async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
-        for page in (1, 2, *range(start, start + 4)):
+        searches = [(OWNER_SEARCH, page) for page in (1, 2, 3)]
+        searches.extend((SEARCH, page) for page in (1, 2, *range(start, start + 4)))
+        for route, page in searches:
+            if asyncio.get_running_loop().time() >= deadline:
+                report["incomplete"] = True
+                break
             try:
-                response = await client.get(SEARCH + str(page))
+                response = await client.get(route + str(page))
                 response.raise_for_status()
-                links = await asyncio.to_thread(candidates, response.text)
-                urls.update(dict.fromkeys(links))
+                owner_route = route == OWNER_SEARCH
+                links = await asyncio.to_thread(candidates, response.text, owners_only=owner_route)
+                for link in links:
+                    urls.setdefault(link, owner_route)
+                if owner_route:
+                    report["owner_pages"] += 1
+                    report["owner_candidates"] = len(urls)
                 report["pages_checked"] += 1
             except (httpx.HTTPError, ValueError) as exc:
                 report["errors"] += 1
                 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (403, 429):
                     return ads
-        for url in urls:
+        for url, owner_route in urls.items():
+            if asyncio.get_running_loop().time() >= deadline:
+                report["incomplete"] = True
+                break
             try:
                 ad = await fetch_topic(client, url)
                 report["topics_checked"] += 1
-                if ad:
+                if ad and (not owner_route or (ad.owner_listing and ad.seller_type == "owner")):
                     ads.append(ad)
+                    report["owners_verified"] += int(ad.owner_listing)
             except httpx.HTTPError as exc:
                 report["errors"] += 1
                 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (403, 429):

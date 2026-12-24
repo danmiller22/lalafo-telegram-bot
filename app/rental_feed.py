@@ -393,7 +393,7 @@ async def run_public_feed(runtime, *, key):
     while True:
         try:
             if await claim_cycle(repo.sessions, key, interval=timedelta(minutes=30),
-                                 version=2 if key == "diesel_feed" else None):
+                                 version=2 if key in {"diesel_feed", "house_feed"} else None):
                 report = {}
                 try:
                     async with asyncio.timeout(150):

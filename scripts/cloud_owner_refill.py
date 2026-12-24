@@ -7,13 +7,22 @@ import secrets
 import subprocess
 import httpx
 
-from app.config import get_settings, OWNER_ROOM_ROUTES, EXTRA_ROOM_ROUTES
+from app.config import get_settings, OWNER_ROOM_ROUTES, EXTRA_ROOM_ROUTES as MIXED_ROUTES, ADDITIONAL_SEARCH_URLS
 from app.lalafo.public_feed import PublicFeed, parsed_public_ad
 from app.state import ListingIndex
 from scripts.publish_inventory import _valid
 
 DESTINATION = "https://statutory-mallissa-2danmiller-f1c1b08d.koyeb.app/internal/lalafo/owner-batch"
 REPO = "danmiller22/lalafo-telegram-bot"
+
+
+# The hosted mixed search already covers the cheapest band, but the
+# independent cloud sweep must also cover it when the hosted API is down.
+EXTRA_ROOM_ROUTES = (
+    *(url.replace("/owner?", "?") for url in OWNER_ROOM_ROUTES[:2]),
+    *MIXED_ROUTES,
+    *ADDITIONAL_SEARCH_URLS,
+)
 
 
 async def gather(source):

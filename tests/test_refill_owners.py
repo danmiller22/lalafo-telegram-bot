@@ -101,3 +101,14 @@ async def test_extra_search_timeout_preserves_full_owner_pass():
             return {"items": [], "_meta": {"currentPage": page, "pageCount": 1}}
 
     assert json.loads(await cloud.gather(Source()))["pages"] == len(OWNER_ROOM_ROUTES)
+
+
+def test_cloud_sweep_includes_low_budget_and_distinct_owner_districts():
+    from scripts.cloud_owner_refill import EXTRA_ROOM_ROUTES
+    from app.lalafo.client import LalafoClient
+
+    routes = [dict(LalafoClient._search_params(url, 1)) for url in EXTRA_ROOM_ROUTES]
+    assert {p["parameters[69][0]"] for p in routes if p["price[to]"] == "29999"
+            and "parameters[2149][0]" not in p} == {"15496", "2773"}
+    districts = {p["parameters[357][0]"] for p in routes if p.get("parameters[2149][0]") == "19057"}
+    assert len(districts) >= 14
