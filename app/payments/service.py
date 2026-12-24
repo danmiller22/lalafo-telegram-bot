@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.payment_plans import SINGLE_PLAN
+from app.payments.single_contact import contact_view
 from app.models import Apartment, PaymentRequest
 from app.listing_lifecycle import listing_expired
 from app.payments.repository import ApartmentRepository, PaymentRepository, PaymentSubmission
@@ -49,7 +50,10 @@ class PaymentService:
         request = await self.payments.get_access(user_id, apartment_id)
         if request is not None:
             if request.status == "approved" and request.plan == SINGLE_PLAN:
-                return ContactResult("approved", apartment, SINGLE_PLAN)
+                view = contact_view(request, apartment)
+                if view is None:
+                    return ContactResult("unavailable", apartment, SINGLE_PLAN)
+                return ContactResult("approved", view, SINGLE_PLAN)
             if request.status in {"approved", "prepared"}:
                 return ContactResult("unpaid", apartment)
             return ContactResult(

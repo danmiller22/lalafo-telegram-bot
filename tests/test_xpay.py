@@ -402,3 +402,63 @@ async def test_single_prefetch_discard_is_scoped_to_selected_apartment(repositor
     assert await discard_unopened_checkout(sessions, user_id=99, plan=SINGLE_PLAN, apartment_id=ads[1].id)
     async with sessions() as session:
         assert list(await session.scalars(select(XPayAttempt.status).order_by(XPayAttempt.id))) == ["waiting", "closed"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plan", [None, "week", "weekly_7d", "lifetime"])
+async def test_199_cannot_grant_an_account_plan(repositories, service, monkeypatch, plan):
+    from app.payment_plans import SINGLE_PLAN
+    apartments, payments, sessions = repositories
+    ad = await apartments.upsert_discovered(make_ad())
+    req = (await payments.submit(user_id=51, apartment_id=ad.id, username=None,
+                                 first_name=None, plan=SINGLE_PLAN)).request
+    now = datetime.now(timezone.utc)
+    async with sessions.begin() as session:
+        session.add(XPayAttempt(request_id=req.id, token="bad-plan", provider_id="bad-plan",
+            checkout_plan=plan, expected_amount=199, status="waiting",
+            created_at=now, expires_at=now + timedelta(minutes=5)))
+    monkeypatch.setattr(XPayClient, "status", AsyncMock(return_value={
+        "pay_status": "COMPLETED", "amount": 19900, "request_amount": 19900, "transaction_uuid": "test"}))
+    assert (await reconcile(sessions, settings(), "bad-plan"))[0] == "amount_mismatch"
+    assert await payments.active_weekly_access(51) is None
+    assert (await service.contact_status(51, ad.id)).status != "approved"
+
+
+@pytest.mark.asyncio
+async def test_single_contact_does_not_follow_changed_phone(repositories, service, monkeypatch):
+    from app import web
+    from app.models import Apartment, AccessDelivery
+    from app.payment_plans import SINGLE_PLAN
+    from app.telegram.private_delivery import format_private_contact
+    apartments, payments, sessions = repositories
+    ad = await apartments.upsert_discovered(make_ad(source_description="Additional contact 0700 222 333"))
+    req = (await payments.submit(user_id=52, apartment_id=ad.id, username=None,
+                                 first_name=None, plan=SINGLE_PLAN)).request
+    await payments.mark_payment_claimed(user_id=52, apartment_id=ad.id)
+    assert await payments.decide(req.id, approve=True, admin_id=12) == "approved"
+    for _ in range(2):
+        result = await service.contact_status(52, ad.id)
+        assert result.status == "approved"
+        payload = web._miniapp_result_payload(result)
+        assert payload["price"] == 199 and payload["apartment"]["description"] == ""
+        assert ad.source_url not in format_private_contact(result.apartment)
+        assert result.apartment.phone == ad.phone
+    assert (await apartments.get(ad.id)).source_description == ad.source_description
+    async with sessions.begin() as session:
+        (await session.get(Apartment, ad.id)).phone = "0" + ad.phone[-9:]
+    assert (await service.contact_status(52, ad.id)).status == "approved"
+    async with sessions.begin() as session:
+        (await session.get(Apartment, ad.id)).phone = "+996555000209"
+    result = await service.contact_status(52, ad.id)
+    assert result.status == "unavailable" and "phone" not in web._miniapp_result_payload(result)
+    assert await payments.active_weekly_access(52) is None
+    assert await payments.active_personal_access(52) is None
+    bot = SimpleNamespace(send_message=AsyncMock(), send_photo=AsyncMock(), send_media_group=AsyncMock())
+    runtime = SimpleNamespace(bot=bot, workflow_data={"payments": payments})
+    monkeypatch.setattr("app.payments.review.notify_verified_payment_admin", AsyncMock())
+    await web._deliver_verified_finik_access(runtime, settings(), req.id)
+    bot.send_photo.assert_not_awaited()
+    bot.send_media_group.assert_not_awaited()
+    assert bot.send_message.await_count == 1 and "поддержку" in bot.send_message.await_args.args[1]
+    async with sessions() as session:
+        assert (await session.get(AccessDelivery, req.id)).status == "closed"

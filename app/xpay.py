@@ -14,6 +14,7 @@ from sqlalchemy import case, func, select, text, update
 from app.models import PaymentRequest, WantedAd, WantedPayment, XPayAttempt
 from app.payment_plans import SINGLE_PLAN, THREE_DAY_PLAN, OFFERED_CONTACT_PLANS, RECOVERABLE_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WANTED_SEARCH_PRICE, plan_price
 from app.payments.repository import PaymentRepository
+from app.payments.single_contact import valid_contact_amount
 
 UTC = timezone.utc
 CONTACT_SERVICE = ('Доступ к контактам Rentify', 'Оплата доступа Rentify')
@@ -356,6 +357,8 @@ async def reconcile(sessions, settings, token):
         if attempt.status == 'paid':
             return 'already_paid', attempt.request_id, attempt.wanted_ad_id
         if attempt.request_id:
+            if attempt.expected_amount != expected or not valid_contact_amount(attempt.checkout_plan, expected):
+                return 'amount_mismatch', None, None
             request = await session.get(PaymentRequest, attempt.request_id, with_for_update=True)
             if request is None: return 'missing', None, None
             if request.status != 'approved' or request.plan != (attempt.checkout_plan or WEEK_PLAN):
@@ -363,7 +366,7 @@ async def reconcile(sessions, settings, token):
                 request.provider_payment_id = provider_id
                 request.provider_expected_amount = expected
                 request.provider_status = 'succeeded'
-                PaymentRepository._grant_access(session, request, now=datetime.now(UTC), approved_by=None)
+                await PaymentRepository._grant_access(session, request, now=datetime.now(UTC), approved_by=None)
                 await PaymentRepository._close_sibling_requests(session, request, now=datetime.now(UTC), approved_by=None)
                 outcome = 'approved'
             else:

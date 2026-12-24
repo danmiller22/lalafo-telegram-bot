@@ -10,6 +10,8 @@ from app.bot.callbacks import DUPLICATE_PREFIX
 from app.config import Settings
 from app.payments.repository import ApartmentRepository
 from app.payments.service import PaymentService
+from app.payment_plans import SINGLE_PLAN
+from app.payments.single_contact import contact_view
 from app.security import TokenSigner
 from app.telegram.private_delivery import send_private_contact, send_private_public_card
 from app.wanted.repository import WantedAdRepository
@@ -211,10 +213,15 @@ async def payment_review_callback(
             logger.exception("Could not record approved payment in funnel")
     try:
         if approve:
-            await bot.send_message(request.telegram_user_id, "Оплата подтверждена. Доступ к контактам открыт.")
-            if request.apartment:
+            apartment = contact_view(request, request.apartment)
+            text = "Оплата подтверждена. Доступ к контактам открыт."
+            if getattr(request, "plan", None) == SINGLE_PLAN:
+                text = ("Оплата подтверждена. Открыт один номер выбранной квартиры." if apartment
+                        else "Контакт изменился. Обратитесь в поддержку.")
+            await bot.send_message(request.telegram_user_id, text)
+            if apartment:
                 await send_private_contact(bot, user_id=request.telegram_user_id,
-                    apartment=request.apartment, support_url=settings.support_bot_url,
+                    apartment=apartment, support_url=settings.support_bot_url,
                     max_photos=settings.max_photos_per_apartment)
         else:
             await bot.send_message(request.telegram_user_id,

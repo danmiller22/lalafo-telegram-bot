@@ -1484,7 +1484,7 @@ async def health() -> JSONResponse:
             "lalafo_inventory": hosted_feed.get("primary_feed", {"state": "starting", "runner": "koyeb"}),
             "listing_validity_days": MAX_LISTING_AGE_DAYS,
             "payment_receipt_required": False,
-            "single_contact_tariff": {"plan": SINGLE_PLAN, "price": SINGLE_PRICE, "scope": "apartment"},
+            "single_contact_tariff": {"plan": SINGLE_PLAN, "price": SINGLE_PRICE, "scope": "apartment", "phone_bound": True},
             "contact_tariff": {"plan": WEEKLY_PLAN, "price": WEEK_PRICE, "expires": True, "days": 7, "storage": "persistent_ledger"},
             "lifetime_tariff": None,
             "payment_review": "ready" if settings.admin_user_id > 0 else "admin_missing",
@@ -2109,6 +2109,8 @@ async def _deliver_verified_finik_access(
                 "Could not notify administrator about verified payment %s",
                 request_id,
             )
+        from app.payments.single_contact import contact_view
+        delivery_apartment = contact_view(payment_request, payment_request.apartment)
         if payment_request.plan == PERSONAL_PLAN:
             from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
             bot_url = f"https://t.me/{settings.telegram_bot_username.lstrip('@')}"
@@ -2121,20 +2123,25 @@ async def _deliver_verified_finik_access(
                     InlineKeyboardButton(text="⚙️ Указать требования", url=f"{bot_url}?start=personal")
                 ]]),
             )
-        elif payment_request.apartment is None:
+        elif delivery_apartment is None:
             await runtime.bot.send_message(
                 payment_request.telegram_user_id,
                 ("Оплата подтверждена. Откройте выбранную карточку или напишите в поддержку."
                  if payment_request.plan == SINGLE_PLAN else
                  "Оплата подтверждена автоматически. Доступ ко всем контактам открыт."),
             )
-        if payment_request.apartment is not None:
+            if payment_request.plan == SINGLE_PLAN:
+                if sessions is not None:
+                    from app.access_delivery import finish
+                    await finish(sessions, request_id, "closed", "SingleContactChanged")
+                return
+        if delivery_apartment is not None:
             from app.telegram.private_delivery import send_private_contact
 
             await send_private_contact(
                 runtime.bot,
                 user_id=payment_request.telegram_user_id,
-                apartment=payment_request.apartment,
+                apartment=delivery_apartment,
                 support_url=settings.support_bot_url,
                 max_photos=settings.max_photos_per_apartment,
                 allow_photo_failure=True,

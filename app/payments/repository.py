@@ -17,6 +17,7 @@ from app.lalafo.models import PHONE_SOURCE_VERSION, LalafoAd
 from app.listing_lifecycle import listing_expired
 from app.models import Apartment, ApartmentInventoryQueue, DailyFeaturedPublication, PaymentHistory, PaymentRequest
 from app.payment_plans import SINGLE_PLAN, THREE_DAY_PLAN, LIFETIME_ACCESS_PLANS, LIFETIME_PLAN, MONTH_PLAN, WEEK_PLAN, WEEKLY_PLAN, PERSONAL_PLAN, expires_at_for, plan_price
+from app.payments.single_contact import phone_digest, valid_contact_amount
 from app.state import ListingIndex, ad_fingerprint
 from app.telegram.keyboards import APARTMENT_KEYBOARD_VERSION
 
@@ -908,6 +909,7 @@ class PaymentRepository:
                 request.payment_reminder_sent_at = None
                 request.payment_reminder_claimed_at = None
                 request.provider_payment_id = None
+                request.provider_expected_amount = None
                 request.provider_payment_url = None
                 request.provider_status = None
                 request.payment_claimed_at = None
@@ -1117,7 +1119,7 @@ class PaymentRepository:
             if current.status != "pending":
                 return f"already_{current.status}"
             if approve:
-                self._approve_request(session, current, now=now, admin_id=admin_id)
+                await self._approve_request(session, current, now=now, admin_id=admin_id)
                 # One weekly purchase unlocks every apartment. A customer may
                 # open several cards and submit several claims before the
                 # administrator reviews the first one. Close those sibling
@@ -1134,18 +1136,24 @@ class PaymentRepository:
             return "rejected"
 
     @staticmethod
-    def _approve_request(session, current: PaymentRequest, *, now: datetime, admin_id: int) -> None:
+    async def _approve_request(session, current: PaymentRequest, *, now: datetime, admin_id: int) -> None:
         if admin_id <= 0:
             raise ValueError("Administrator approval is required")
-        PaymentRepository._grant_access(
+        await PaymentRepository._grant_access(
             session, current, now=now, approved_by=admin_id
         )
 
     @staticmethod
-    def _grant_access(
+    async def _grant_access(
         session, current: PaymentRequest, *, now: datetime, approved_by: int | None
     ) -> None:
         """Persist one paid grant from either an admin or a verified provider."""
+        if (current.provider_expected_amount is not None
+                and not valid_contact_amount(current.plan, current.provider_expected_amount)):
+            raise ValueError("Contact tariff amount mismatch")
+        if current.plan == SINGLE_PLAN:
+            phone = await session.scalar(select(Apartment.phone).where(Apartment.id == current.apartment_id))
+            current.single_phone_digest = phone_digest(phone)
         current.status = "approved"
         current.approved_at = now
         current.approved_by = approved_by
@@ -1445,7 +1453,7 @@ class PaymentRepository:
                 amount_matches = amount is not None and Decimal(str(amount)) == Decimal(expected)
             except (InvalidOperation, ValueError, TypeError):
                 amount_matches = False
-            if succeeded and not amount_matches:
+            if succeeded and (not amount_matches or not valid_contact_amount(current.plan, expected)):
                 if current.status != "approved" and current.provider_status != "succeeded":
                     current.provider_status = "amount_mismatch"
                     current.provider_payment_url = None
@@ -1460,7 +1468,7 @@ class PaymentRepository:
                 return "failed", current
             current.provider_status = "succeeded"
             now = datetime.now(timezone.utc)
-            self._grant_access(session, current, now=now, approved_by=None)
+            await self._grant_access(session, current, now=now, approved_by=None)
             await self._close_sibling_requests(
                 session, current, now=now, approved_by=None
             )

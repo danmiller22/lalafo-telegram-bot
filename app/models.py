@@ -316,6 +316,7 @@ class PaymentRequest(Base):
     first_name: Mapped[str | None] = mapped_column(String(255))
     plan: Mapped[str] = mapped_column(String(16), nullable=False, default="lifetime")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    single_phone_digest: Mapped[str | None] = mapped_column(String(64))
     receipt_file_id: Mapped[str | None] = mapped_column(String(255))
     receipt_file_type: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(
