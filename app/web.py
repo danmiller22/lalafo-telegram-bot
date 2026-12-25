@@ -1772,10 +1772,14 @@ async def miniapp_session(payload: MiniAppRequest, background_tasks: BackgroundT
         matching = runtime.workflow_data.get("matching")
         background_tasks.add_task(record_event, getattr(matching, "sessions", None), user.id, "contact_viewed",
                                   apartment_id=apartment_id, dedupe_key=f"viewed:{user.id}:{apartment_id}")
-        from app.analytics import record_paid_contact_open
-        payments = runtime.workflow_data.get("payments")
-        if payments is not None:
-            background_tasks.add_task(record_paid_contact_open, payments, user.id, apartment_id)
+        request_id = getattr(result, "payment_request_id", None)
+        if request_id:
+            payments = runtime.workflow_data.get("payments")
+            background_tasks.add_task(
+                record_event, getattr(payments, "sessions", None), user.id, "paid_contact_opened",
+                apartment_id=apartment_id, request_id=request_id,
+                dedupe_key=f"paid-contact-open:{request_id}",
+            )
     return response
 
 

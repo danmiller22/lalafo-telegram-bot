@@ -1,7 +1,8 @@
 """Durable, non-blind delivery of a paid contact after database commit."""
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select
-from app.models import AccessDelivery
+from sqlalchemy import and_, or_, select
+from app.models import AccessDelivery, PaymentRequest, RevenueEvent
+from app.payment_plans import SINGLE_PLAN, WEEKLY_PLAN
 from app.analytics import insert_once, record_event
 
 
@@ -37,3 +38,25 @@ async def recover(runtime):
     from app.web import _deliver_verified_finik_access
     for request_id in ids:
         await _deliver_verified_finik_access(runtime,runtime.workflow_data['settings'],request_id)
+
+def confirmed_access_view():
+    """Evidence of use, separate from the Telegram delivery receipt.
+
+    Older mini apps recorded only a user and apartment. Count a dated
+    subscription view only inside its paid interval. A single purchase
+    always needs the specific apartment. Never infer delivery to Telegram.
+    """
+    p, e = PaymentRequest, RevenueEvent
+    return select(e.id).where(
+        p.status == "approved",
+        e.telegram_user_id == p.telegram_user_id,
+        e.created_at >= p.approved_at,
+        or_(p.access_expires_at.is_(None), e.created_at < p.access_expires_at),
+        or_(p.plan != SINGLE_PLAN, e.apartment_id == p.apartment_id),
+        or_(
+            and_(e.event_name == "paid_contact_opened", e.request_id == p.id),
+            and_(e.event_name == "contact_viewed", e.apartment_id.is_not(None),
+                 or_(p.plan == SINGLE_PLAN,
+                     and_(p.plan == WEEKLY_PLAN, p.access_expires_at.is_not(None)))),
+        ),
+    ).correlate(p).exists()

@@ -133,19 +133,6 @@ async def record_checkout_click(sessions, user_id, apartment_id, plan, click_id,
         logger.warning("Checkout measurement unavailable: %s", type(exc).__name__)
 
 
-async def record_paid_contact_open(payments, user_id, apartment_id):
-    from app.models import PaymentRequest
-
-    try:
-        async with asyncio.timeout(1):
-            grant = await payments.active_weekly_access(user_id)
-            if isinstance(grant, PaymentRequest):
-                await record_event(payments.sessions, user_id, "paid_contact_opened", apartment_id=apartment_id,
-                                   request_id=grant.id, dedupe_key=f"paid-contact-open:{grant.id}")
-    except Exception as exc:
-        logger.warning("Paid contact measurement unavailable: %s", type(exc).__name__)
-
-
 async def checkout_attempt_report(session, start, end):
     from app.models import XPayAttempt
 

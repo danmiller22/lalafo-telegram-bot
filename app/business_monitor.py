@@ -2,10 +2,11 @@
 from datetime import datetime, timedelta, timezone
 import logging
 from sqlalchemy import select, func, text
-from app.models import ApartmentInventoryQueue, AccessDelivery, RentalFeedState, RevenueEvent
+from app.models import ApartmentInventoryQueue, AccessDelivery, RentalFeedState, PaymentRequest
 from app.inventory import publication_day_start, publication_window_open, MAX_PUBLICATIONS_PER_DAY, as_utc
 from app.promotions import publication_window
 from app.analytics import insert_once
+from app.access_delivery import confirmed_access_view
 logger = logging.getLogger(__name__)
 
 
@@ -31,19 +32,20 @@ async def check(runtime, *, now=None):
         if streak>=2:issues.append('queue_empty_two_checks')
         last_clock = as_utc(latest) if latest else start
         if active and now-last_clock>timedelta(minutes=35):issues.append('publication_stalled')
-        deliveries = int(await session.scalar(select(func.count()).select_from(AccessDelivery).where(
-            AccessDelivery.status.in_(['pending','sending','uncertain']),
-            AccessDelivery.updated_at<now-timedelta(minutes=5),
-            ~select(RevenueEvent.id).where(
-                RevenueEvent.request_id == AccessDelivery.request_id,
-                RevenueEvent.event_name == "paid_contact_opened",
-            ).exists(),
-        )) or 0)
+        unresolved = select(func.count()).select_from(AccessDelivery).outerjoin(
+            PaymentRequest, PaymentRequest.id == AccessDelivery.request_id
+        ).where(
+            AccessDelivery.status.in_(["pending", "sending", "uncertain", "blocked"]),
+            AccessDelivery.updated_at < now - timedelta(minutes=5),
+        )
+        viewed = confirmed_access_view()
+        deliveries = int(await session.scalar(unresolved.where(~viewed)) or 0)
+        via_app = int(await session.scalar(unresolved.where(viewed)) or 0)
         if deliveries:issues.append('paid_contact_delivery_unconfirmed')
         feed = await session.get(RentalFeedState,'primary_feed')
         if feed and feed.value.get('state')=='error':issues.append('source_collector_error')
         value = dict(checked_at=now.isoformat(),status='attention' if issues else 'ok',
-                     issues=issues,empty_runs=streak,queued=queued,published=total,unconfirmed_deliveries=deliveries)
+                     issues=issues,empty_runs=streak,queued=queued,published=total,unconfirmed_deliveries=deliveries,contacts_viewed_despite_dm_issue=via_app)
         new = set(issues)-set(old.get('issues',[]))
         state.value=value
     if new:

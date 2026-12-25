@@ -16,6 +16,7 @@ class ContactResult:
     apartment: Apartment | None
     plan: str | None = None
     access_expires_at: datetime | None = None
+    payment_request_id: int | None = None
 
 
 class PaymentService:
@@ -42,7 +43,8 @@ class PaymentService:
         weekly = await self.payments.active_weekly_access(user_id)
         if weekly is not None:
             return ContactResult(
-                "approved", apartment, weekly.plan, weekly.access_expires_at
+                "approved", apartment, weekly.plan, weekly.access_expires_at,
+                getattr(weekly, "payment_request_id", None) or getattr(weekly, "id", None),
             )
         personal = await self.payments.active_personal_access(user_id)
         if personal is not None:
@@ -53,7 +55,7 @@ class PaymentService:
                 view = contact_view(request, apartment)
                 if view is None:
                     return ContactResult("unavailable", apartment, SINGLE_PLAN)
-                return ContactResult("approved", view, SINGLE_PLAN)
+                return ContactResult("approved", view, SINGLE_PLAN, payment_request_id=request.id)
             if request.status in {"approved", "prepared"}:
                 return ContactResult("unpaid", apartment)
             return ContactResult(

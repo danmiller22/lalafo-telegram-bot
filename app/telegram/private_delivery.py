@@ -4,7 +4,7 @@ import logging
 import re
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InputMediaPhoto, URLInputFile
 
 from app.lalafo.phone import display_phone
@@ -122,7 +122,17 @@ async def send_private_contact(
         if not allow_photo_failure:
             raise
         logger.info("Sending paid contact after apartment photo failure")
-    await bot.send_message(user_id, text)
+    try:
+        await bot.send_message(user_id, text)
+    except TelegramBadRequest as exc:
+        # Only a definitive content rejection allows another send. Never
+        # retry timeouts, missing chats, rate limits or permission failures.
+        if not allow_photo_failure or not any(reason in exc.message.lower() for reason in (
+            "message is too long", "can't parse entities", "wrong http url", "webpage_curl_failed",
+        )):
+            raise
+        await bot.send_message(user_id, f"📞 Контакт по объявлению: {display_phone(apartment.phone)}",
+                               parse_mode=None)
 
 
 async def send_private_public_card(

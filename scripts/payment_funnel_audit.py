@@ -95,11 +95,8 @@ async def main() -> None:
             d, p, e = AccessDelivery, PaymentRequest, RevenueEvent
             opened = select(e.id).where(e.request_id == d.request_id,
                 e.event_name == "paid_contact_opened").exists()
-            views = select(e.id).where(
-                e.telegram_user_id == p.telegram_user_id,
-                e.event_name == "contact_viewed",
-                e.created_at >= p.approved_at, e.created_at <= p.access_expires_at,
-            ).exists()
+            from app.access_delivery import confirmed_access_view
+            views = confirmed_access_view()
             rows = await session.execute(select(d.status, d.last_error, p.plan, p.status,
                 p.access_expires_at < now, d.updated_at < now - timedelta(days=7), views)
                 .select_from(d).outerjoin(p, p.id == d.request_id)
