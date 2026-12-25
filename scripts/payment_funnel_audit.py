@@ -8,7 +8,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import text, distinct, func, select
+from sqlalchemy import distinct, func, select
 
 from app.analytics import checkout_attempt_report
 from app.database import create_engine_and_session
@@ -95,15 +95,21 @@ async def main() -> None:
             d, p, e = AccessDelivery, PaymentRequest, RevenueEvent
             opened = select(e.id).where(e.request_id == d.request_id,
                 e.event_name == "paid_contact_opened").exists()
+            views = select(e.id).where(
+                e.telegram_user_id == p.telegram_user_id,
+                e.event_name == "contact_viewed",
+                e.created_at >= p.approved_at, e.created_at <= p.access_expires_at,
+            ).exists()
             rows = await session.execute(select(d.status, d.last_error, p.plan, p.status,
-                p.access_expires_at < now, d.updated_at < now - timedelta(days=7), func.count())
+                p.access_expires_at < now, d.updated_at < now - timedelta(days=7), views)
                 .select_from(d).outerjoin(p, p.id == d.request_id)
-                .where(d.status.in_(["pending","sending","uncertain"]),
-                       d.updated_at < now - timedelta(minutes=5), ~opened)
-                .group_by(text("1,2,3,4,5,6")))
+                .where(d.status.in_(["pending","sending","uncertain","blocked"]),
+                       d.updated_at < now - timedelta(minutes=5), ~opened))
+            from collections import Counter
+            counts = Counter(tuple(row) for row in rows)
             print("DELIVERY_DIAG", json.dumps([dict(state=a, reason=b if b and b.isalpha() else "other",
-                plan=c, payment=f, expired=g, older_than_week=h, count=i)
-                for a,b,c,f,g,h,i in rows]), flush=True)
+                plan=c, payment=f, expired=g, older_than_week=h, viewed_during_access=j, count=i)
+                for (a,b,c,f,g,h,j),i in counts.items()]), flush=True)
             result = {
                 "generated_at": now.isoformat(),
                 "timezone": timezone_name,
