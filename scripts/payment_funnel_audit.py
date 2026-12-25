@@ -8,7 +8,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import text, distinct, func, select
 
 from app.analytics import checkout_attempt_report
 from app.database import create_engine_and_session
@@ -91,6 +91,19 @@ async def main() -> None:
     yesterday_start = today_start - timedelta(days=1)
     try:
         async with sessions() as session:
+            # Count unresolved deliveries by cause, never expose customer records.
+            d, p, e = AccessDelivery, PaymentRequest, RevenueEvent
+            opened = select(e.id).where(e.request_id == d.request_id,
+                e.event_name == "paid_contact_opened").exists()
+            rows = await session.execute(select(d.status, d.last_error, p.plan, p.status,
+                p.access_expires_at < now, d.updated_at < now - timedelta(days=7), func.count())
+                .select_from(d).outerjoin(p, p.id == d.request_id)
+                .where(d.status.in_(["pending","sending","uncertain"]),
+                       d.updated_at < now - timedelta(minutes=5), ~opened)
+                .group_by(text("1,2,3,4,5,6")))
+            print("DELIVERY_DIAG", json.dumps([dict(state=a, reason=b if b and b.isalpha() else "other",
+                plan=c, payment=f, expired=g, older_than_week=h, count=i)
+                for a,b,c,f,g,h,i in rows]), flush=True)
             result = {
                 "generated_at": now.isoformat(),
                 "timezone": timezone_name,
