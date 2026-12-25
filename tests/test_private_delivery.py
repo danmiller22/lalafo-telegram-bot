@@ -228,3 +228,24 @@ async def test_private_matching_phone_requires_explicit_paid_access(paid):
     caption = bot.send_photo.await_args.kwargs['caption']
     assert ('+996 555 123 456' in caption) is paid
     assert bot.send_photo.await_args.kwargs['reply_markup'].inline_keyboard[-1][0].callback_data == 'matching:home'
+
+
+@pytest.mark.asyncio
+async def test_fallback_only_on_known_rejection():
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.methods import SendMessage
+    from tests.helpers import make_ad
+    method = SendMessage(chat_id=123, text="example")
+    bot = SimpleNamespace(send_message=AsyncMock(),send_photo=AsyncMock(),send_media_group=AsyncMock())
+    ad = make_ad()
+    kwargs = dict(user_id=123,apartment=ad,support_url="",allow_photo_failure=True)
+    bot.send_message.side_effect = [TelegramBadRequest(method=method,message="message is too long"), None]
+    await send_private_contact(bot, **kwargs)
+    assert bot.send_message.await_count == 2
+    assert "https://" not in bot.send_message.await_args.args[1]
+    for exc in (TimeoutError(), TelegramBadRequest(method=method, message="chat not found")):
+        bot.send_message.reset_mock()
+        bot.send_message.side_effect = exc
+        with pytest.raises(type(exc)):
+            await send_private_contact(bot, **kwargs)
+        bot.send_message.assert_awaited_once()

@@ -34,3 +34,32 @@ async def test_truncated_history_is_never_treated_as_unanswered():
     client=SimpleNamespace(retrieve_messages=AsyncMock(return_value=page))
     with pytest.raises(RuntimeError,match='HistoryPaginationIncomplete'):
         await history(client,SimpleNamespace())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind,tries", [("network", 2), ("retryable", 2), ("security_challenge", 1),
+                                          ("rate_limit", 1), ("auth", 1)])
+async def test_retry_only_safe_reads(monkeypatch, kind, tries):
+    from scripts.lalafo_hourly_18225388 import StrictClient, LalafoChatClient, LalafoGatewayError
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
+    request = AsyncMock(side_effect=[LalafoGatewayError(kind), {"data":{"messages":[]}}])
+    monkeypatch.setattr(LalafoChatClient, "_authorized_request", request)
+    client = StrictClient(login="", password="", fingerprint="test", http=AsyncMock())
+    if tries == 2:
+        assert await client._authorized_request("/api/chat/v4/message/retrieve") == []
+    else:
+        with pytest.raises(LalafoGatewayError):
+            await client._authorized_request("/api/chat/v4/message/retrieve")
+    assert request.await_count == tries
+    request.reset_mock()
+    request.side_effect = LalafoGatewayError(kind, ambiguous=True)
+    with pytest.raises(LalafoGatewayError):
+        await client._authorized_request("/api/chat/v4/message/send")
+    assert request.await_count == 1
+
+
+def test_unusable_history_does_not_become_empty_page():
+    from scripts.lalafo_hourly_18225388 import checked_page, LalafoGatewayError
+    for bad in (None, {}, {"messages":[{"id":1}]}, {"data":{"error":True}}):
+        with pytest.raises(LalafoGatewayError):
+            checked_page(bad, history_page=True)

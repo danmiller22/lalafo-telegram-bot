@@ -10,17 +10,50 @@ from app.database import create_engine_and_session
 from app.models import LalafoAutoReplyMeta
 from app.lalafo.chat_protocol import (LalafoChatClient,LalafoSession,LalafoGatewayError,
     AutoReplyJob,MESSAGE_PAGE_SIZE,is_eligible_incoming,socket_connection_id,
-    LALAFO_SOCKET_ORIGIN,LALAFO_SOCKET_PATH)
+    LALAFO_SOCKET_ORIGIN,LALAFO_SOCKET_PATH, normalize_message)
 from tools.lalafo_campaign_session import load_session,storage_cipher
 
 OWNER='18225388'
 PREFIX='hourly18225388:'
 ENVELOPE='tools/hourly_18225388_encrypted.json'
 
+def checked_page(payload, *, history_page):
+    keys = ("messages", "items", "result") if history_page else (
+        "chatUpdates", "chat_updates", "chats", "items", "result"
+    )
+    while isinstance(payload, dict):
+        payload = next((payload[k] for k in keys if isinstance(payload.get(k), list)),
+                       payload.get("data"))
+    if not isinstance(payload, list):
+        raise LalafoGatewayError("protocol")
+    if history_page:
+        messages = [normalize_message(item) for item in payload]
+        if any(m is None for m in messages) or len({m.id for m in messages}) != len(messages):
+            # A shortened page could hide an earlier answer.
+            raise LalafoGatewayError("protocol")
+    return payload
+
+
 class StrictClient(LalafoChatClient):
     async def get_session(self):
-        if self.session is None:raise LalafoGatewayError('auth')
+        if self.session is None or self.session.owner_id != OWNER:
+            raise LalafoGatewayError("auth")
         return self.session
+
+    async def _authorized_request(self, path, **kwargs):
+        listing = path.startswith("/api/chat/v4/chat-update/get-paginated?")
+        history_page = path == "/api/chat/v4/message/retrieve"
+        if not (listing or history_page):
+            return await super()._authorized_request(path, **kwargs)
+        for attempt in range(3):
+            try:
+                payload = await super()._authorized_request(path, **kwargs)
+                return checked_page(payload, history_page=history_page)
+            except LalafoGatewayError as exc:
+                if attempt == 2 or exc.kind not in ("network", "retryable") or exc.ambiguous:
+                    raise
+                await asyncio.sleep(2 ** attempt)
+
 
 async def history(client,chat):
     found={};cursor=None
@@ -48,6 +81,7 @@ async def main():
         lock=await engine.connect()
         if not await lock.scalar(text('SELECT pg_try_advisory_lock(1822538801)')):
             report['status']='already_running';return report
+        report['stage']='session'
         envelope=json.loads(Path(ENVELOPE).read_text())
         seed=await load_session(envelope['sealed_session'],key_name=envelope['key_name'])
         if str(seed['profile_id'])!=OWNER or str(seed['login']['id'])!=OWNER:raise RuntimeError('WrongProfile')
@@ -60,10 +94,13 @@ async def main():
             if str(p.get('id'))!=OWNER:raise RuntimeError('WrongProfile')
             client._session=LalafoSession(OWNER,p['token'],p['access_token'],p['user_hash'])
         install(login)
+        report['stage']='list_chats'
         try:chats=await client.list_chats()
         except LalafoGatewayError as exc:
             if exc.kind!='auth':raise
+            report['stage']='renew'
             r=await client._http.post('/api/auth/renew-session',json={'refresh_token':login['refresh_token']},headers=client._request_headers(authenticated=False,mutation=True))
+            if r.status_code==403:raise LalafoGatewayError('security_challenge',status=403)
             if r.status_code!=200:raise LalafoGatewayError('auth',status=r.status_code)
             renewed=r.json();install(renewed)
             login=renewed
@@ -72,11 +109,13 @@ async def main():
                 row=await s.get(LalafoAutoReplyMeta,PREFIX+'session')
                 if row:row.value=value
                 else:s.add(LalafoAutoReplyMeta(key=PREFIX+'session',value=value))
+            report['stage']='list_chats_after_renewal'
             chats=await client.list_chats()
         report['chats_scanned']=len(chats)
         if os.getenv('GITHUB_REF', 'refs/heads/main') != 'refs/heads/main' or os.getenv('CHECK_ONLY') == '1':
             report['status']='check_only'
             return report
+        report['stage']='history'
         baseline=set(seed['baseline']);cutoff=seed['activated_at'];pending=[]
         for chat in chats:
             if chat.chat_key in baseline:continue
@@ -96,6 +135,7 @@ async def main():
             if candidate(messages,chat,cutoff):pending.append((chat,messages[-1]))
         report['candidates']=len(pending)
         if pending:
+            report['stage']='connect_socket'
             http=aiohttp.ClientSession(trust_env=True)
             sock=socketio.AsyncClient(http_session=http,reconnection=False,logger=False,engineio_logger=False)
             ready=asyncio.Event()
@@ -112,6 +152,8 @@ async def main():
             # Re-read immediately before reserving, in case a human replied.
             messages=await history(client,chat)
             if not candidate(messages,chat,cutoff):continue
+            report['stage']='send'
+            inbound=messages[-1]
             key=ledger_key(chat.chat_key);now=int(time.time()*1000);ack=str(uuid.uuid4())
             saved={'status':'reserved','ack':ack,'inbound_id':inbound.id,'at':now}
             async with sessions.begin() as s:
@@ -133,6 +175,7 @@ async def main():
                 async with sessions.begin() as s:
                     row=await s.get(LalafoAutoReplyMeta,key);row.value=json.dumps(saved)
             await asyncio.sleep(.7)
+        report['stage']='finished'
         report['status']='partial' if report['reserved_unverified'] else 'ok'
         return report
     except LalafoGatewayError as exc:
@@ -143,7 +186,7 @@ async def main():
         if sock and sock.connected:await sock.disconnect()
         if http:await http.close()
         if client:await client.close()
-        if lock:await lock.close()
+        if lock is not None:await lock.close()
         await engine.dispose()
         print('HOURLY_18225388_RESULT '+json.dumps(report),flush=True)
 

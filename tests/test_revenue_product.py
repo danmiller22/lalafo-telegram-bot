@@ -199,3 +199,34 @@ async def test_checkout_report_links_only_the_attempt_used_by_the_customer(repos
                                                datetime.now(timezone.utc))
     assert report["clicks"] == report["links_issued"] == report["linked_xpay_attempts"] == 1
     assert report["paid_xpay_attempts"] == report["paid_contacts_opened"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plan", ["weekly_7d", "single_contact"])
+async def test_monitor_matches_views_to_paid_term_and_specific_single(repositories, plan):
+    from app.business_monitor import check
+    from app.models import PaymentRequest
+    apartments, payments, sessions = repositories
+    apartment = await apartments.upsert_discovered(make_ad())
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(days=9)
+    req = (await payments.submit(user_id=51, apartment_id=apartment.id, username=None,
+                                 first_name=None, plan=plan)).request
+    runtime = SimpleNamespace(workflow_data={"payments": payments})
+    async with sessions.begin() as session:
+        row = await session.get(PaymentRequest, req.id)
+        row.status = "approved"
+        row.approved_at = start
+        row.access_expires_at = start + timedelta(days=7) if plan == "weekly_7d" else None
+        session.add(AccessDelivery(request_id=req.id, status="uncertain", updated_at=start))
+        for user, apt, stamp in [(52, apartment.id, start), (51, apartment.id, start-timedelta(seconds=1)),
+                                 (51, apartment.id+1, now)]:
+            session.add(RevenueEvent(telegram_user_id=user, apartment_id=apt, event_name="contact_viewed",
+                                     source="telegram", created_at=stamp))
+    assert (await check(runtime, now=now))["unconfirmed_deliveries"] == 1
+    async with sessions.begin() as session:
+        session.add(RevenueEvent(telegram_user_id=51, apartment_id=apartment.id + int(plan=="weekly_7d"),
+                                 event_name="contact_viewed", source="telegram", created_at=start+timedelta(days=1)))
+    stats = await check(runtime, now=now+timedelta(minutes=2))
+    assert stats["unconfirmed_deliveries"] == 0 and stats["contacts_viewed_despite_dm_issue"] == 1
+    assert not await claim(sessions, req.id)
