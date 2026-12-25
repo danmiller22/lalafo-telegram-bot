@@ -1,6 +1,6 @@
 """Hourly first greeting with a persistent, profile-scoped no-replay ledger."""
 from __future__ import annotations
-import asyncio,hashlib,json,time,uuid
+import asyncio,hashlib,json,time,uuid,os
 from pathlib import Path
 from urllib.parse import urlencode
 import aiohttp,socketio
@@ -74,6 +74,9 @@ async def main():
                 else:s.add(LalafoAutoReplyMeta(key=PREFIX+'session',value=value))
             chats=await client.list_chats()
         report['chats_scanned']=len(chats)
+        if os.getenv('GITHUB_REF', 'refs/heads/main') != 'refs/heads/main' or os.getenv('CHECK_ONLY') == '1':
+            report['status']='check_only'
+            return report
         baseline=set(seed['baseline']);cutoff=seed['activated_at'];pending=[]
         for chat in chats:
             if chat.chat_key in baseline:continue
@@ -146,4 +149,4 @@ async def main():
 
 if __name__=='__main__':
     result=asyncio.run(main())
-    raise SystemExit(0 if result['status'] in ('ok','already_running') else 1)
+    raise SystemExit(0 if result['status'] in ('ok','already_running','check_only') else 1)
