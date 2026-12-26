@@ -72,7 +72,7 @@ def mini_app_html(*, title: str = "Получить доступ", payment_urls:
     # Script-safe JSON: configured public checkout URLs are not credentials.
     checkout_json = json.dumps(payment_urls or {}, ensure_ascii=True).replace("<", "\\u003c")
     prefetch_json = "true" if prefetch_checkout else "false"
-    ad_routes = json.dumps({param: f"/advertise/{kind}" for kind, param in AD_START_PARAMS.items()})
+    ad_routes = json.dumps({**{param: f"/advertise/{kind}" for kind, param in AD_START_PARAMS.items()}, "catalog": "/catalog"})
     return f"""<!doctype html>
 <html lang="ru">
 <head>
