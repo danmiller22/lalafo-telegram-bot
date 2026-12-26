@@ -144,3 +144,13 @@ async def test_postgres_future_rescue_is_one_shared_reservation(postgres_reposit
     inv=InventoryRepository(sessions)
     rows=await asyncio.gather(inv.claim_due(now=now),inv.claim_due(now=now))
     assert sum(row is not None for row in rows)==1
+
+
+async def test_hourly_profile_lock_released_by_rollback(postgres_repositories):
+    from scripts.lalafo_hourly_18225388 import acquire_profile_lock
+    _, _, sessions = postgres_repositories
+    async with sessions() as first, sessions() as other:
+        assert await acquire_profile_lock(first)
+        assert not await acquire_profile_lock(other)
+        await first.rollback()
+        assert await acquire_profile_lock(other)

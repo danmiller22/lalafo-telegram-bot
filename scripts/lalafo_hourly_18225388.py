@@ -73,6 +73,10 @@ def candidate(messages,chat,cutoff):
         and not any(m.origin_id==OWNER for m in messages)
         and is_eligible_incoming(messages[-1],OWNER,can_send_text=chat.can_send_text,is_blocked=chat.is_blocked))
 
+async def acquire_profile_lock(connection):
+    return await connection.scalar(text("SELECT pg_try_advisory_xact_lock(18225388, 1)"))
+
+
 async def main():
     settings=get_settings();engine,sessions=create_engine_and_session(settings.database_url)
     report={'profile_id':int(OWNER),'status':'starting','sent':0,'verified':0,'reserved_unverified':0}
@@ -82,7 +86,7 @@ async def main():
         # The previous session lock can outlive a job behind a transaction
         # pooler. Use a profile-scoped transaction lock on a dedicated connection.
         # The Actions concurrency group also serializes the rollout.
-        if not await lock.scalar(text('SELECT pg_try_advisory_xact_lock(18225388, 1)')):
+        if not await acquire_profile_lock(lock):
             report['status']='already_running';return report
         report['stage']='session'
         envelope=json.loads(Path(ENVELOPE).read_text())
