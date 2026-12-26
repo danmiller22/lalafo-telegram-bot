@@ -1,4 +1,4 @@
-name: Keep cloud auto-reply awake
+name: Keep Rentify service awake
 
 on:
   schedule:
