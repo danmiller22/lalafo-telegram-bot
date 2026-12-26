@@ -79,7 +79,10 @@ async def main():
     client=None;sock=None;http=None;lock=None
     try:
         lock=await engine.connect()
-        if not await lock.scalar(text('SELECT pg_try_advisory_lock(1822538801)')):
+        # The previous session lock can outlive a job behind a transaction
+        # pooler. Use a profile-scoped transaction lock on a dedicated connection.
+        # The Actions concurrency group also serializes the rollout.
+        if not await lock.scalar(text('SELECT pg_try_advisory_xact_lock(18225388, 1)')):
             report['status']='already_running';return report
         report['stage']='session'
         envelope=json.loads(Path(ENVELOPE).read_text())
@@ -156,6 +159,8 @@ async def main():
             inbound=messages[-1]
             key=ledger_key(chat.chat_key);now=int(time.time()*1000);ack=str(uuid.uuid4())
             saved={'status':'reserved','ack':ack,'inbound_id':inbound.id,'at':now}
+            # Fail closed if the transaction was lost during the history sweep.
+            await lock.execute(text("SELECT 1"))
             async with sessions.begin() as s:
                 if await s.get(LalafoAutoReplyMeta,key):continue
                 s.add(LalafoAutoReplyMeta(key=key,value=json.dumps(saved)))
@@ -186,7 +191,9 @@ async def main():
         if sock and sock.connected:await sock.disconnect()
         if http:await http.close()
         if client:await client.close()
-        if lock is not None:await lock.close()
+        if lock is not None:
+            await lock.rollback()
+            await lock.close()
         await engine.dispose()
         print('HOURLY_18225388_RESULT '+json.dumps(report),flush=True)
 
