@@ -1693,6 +1693,48 @@ from app.manual_card_photos import router as manual_card_photo_router
 app.include_router(manual_card_photo_router)
 
 
+
+class CatalogRequest(BaseModel):
+    init_data: str
+
+
+@app.get("/catalog", response_class=HTMLResponse, include_in_schema=False)
+async def telegram_catalog() -> HTMLResponse:
+    from app.telegram.catalog import catalog_html
+    return HTMLResponse(catalog_html(), headers={
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": (
+            "default-src 'self'; script-src 'self' https://telegram.org 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src https: data:; "
+            "connect-src 'self'; frame-ancestors https://web.telegram.org"
+        ),
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@app.post("/catalog/api/list", include_in_schema=False)
+async def telegram_catalog_list(payload: CatalogRequest, response: Response) -> dict[str, Any]:
+    from app.telegram.catalog import catalog_card
+    settings = get_settings()
+    runtime = _bot_runtime
+    response.headers["Cache-Control"] = "no-store"
+    if not settings.run_bot or runtime is None:
+        raise HTTPException(status_code=503, detail="Сервис временно недоступен.")
+    user = verify_telegram_init_data(payload.init_data, bot_token=settings.require_bot_token())
+    if user is None:
+        raise HTTPException(status_code=401, detail="Откройте каталог через Telegram.")
+    signer = TokenSigner(settings.require_callback_secret())
+    apartments = await runtime.workflow_data["matching"].current_apartments(limit=500)
+    access = await runtime.workflow_data["payments"].active_weekly_access(user.id)
+    # Catalog contains only explicitly approved public fields, never contact details.
+    return {
+        "apartments": [catalog_card(apartment, signer) for apartment in apartments],
+        "access": access is not None,
+        "user_id": user.id,
+    }
+
+
 @app.get("/miniapp", response_class=HTMLResponse, include_in_schema=False)
 async def telegram_mini_app() -> HTMLResponse:
     settings = get_settings()
