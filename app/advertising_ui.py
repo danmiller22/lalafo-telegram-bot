@@ -1,11 +1,17 @@
 """The separate, compact Rentify advertising Mini App."""
+import json
+
 from app.payment_plans import WANTED_SEARCH_PRICE
+
+
+_HEADINGS = {"rental": "Сдаю квартиру", "search": "Ищу квартиру"}
 
 
 def html(kind=None):
     return (_PAGE.replace("__SEARCH_PRICE__", str(WANTED_SEARCH_PRICE))
             .replace("__MODE__", kind or "")
-            .replace("__HEADING__", {"rental": "Сдаю квартиру", "search": "Ищу квартиру"}.get(kind, "Разместить объявление")))
+            .replace("__HEADINGS__", json.dumps(_HEADINGS, ensure_ascii=False))
+            .replace("__HEADING__", _HEADINGS.get(kind, "Разместить объявление")))
 
 
 _PAGE = """<!doctype html>
@@ -44,7 +50,7 @@ a { color:#2455ce; }
 <button type="button" id="search" aria-pressed="false">Ищу</button>
 <button type="button" id="rental" aria-pressed="true">Сдаю</button>
 </div>
-<h1>__HEADING__</h1>
+<h1 id="heading">__HEADING__</h1>
 <form id="form">
 <label id="seller-row">Кто сдаёт<select id="seller"><option value="owner">Собственник</option><option value="realtor">Риелтор</option></select></label>
 <label>Комнаты<select id="rooms"><option value="studio">Студия</option><option value="1" selected>1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4+">4 и больше</option></select></label>
@@ -66,6 +72,7 @@ a { color:#2455ce; }
 <script>
 const telegram = () => window.Telegram?.WebApp;
 const el = id => document.getElementById(id);
+const headings = __HEADINGS__;
 const initialKind = "__MODE__" || "rental";
 const storageKey = () => kind === "search" ? "rentify_ad_search_placement" : "rentify_ad_placement";
 function newDraft() {
@@ -80,6 +87,7 @@ let draft, preparedPhotos, statusRequest;
 const price = () => kind === "search" ? __SEARCH_PRICE__ : (el("seller").value === "owner" ? 100 : 200);
 function setKind(next) {
   kind = next;
+  el("heading").textContent = headings[kind];
   for (const name of ["search", "rental"]) el(name).setAttribute("aria-pressed", name === kind);
   for (const id of ["seller-row", "photo-row"]) el(id).hidden = kind !== "rental";
   for (const id of ["date-row", "tenants-row"]) el(id).hidden = kind !== "search";

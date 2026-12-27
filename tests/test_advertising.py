@@ -91,3 +91,35 @@ async def test_advertising_payment_is_server_priced_and_publishes_once(
     if kind == "rental":
         bot.send_photo.assert_awaited_once()
         bot.send_message.assert_awaited_once()
+
+
+def test_ad_heading_follows_active_tab():
+    import json
+    import shutil
+    import subprocess
+    from app.advertising_ui import html
+
+    if not shutil.which("node"):
+        pytest.skip("Node.js required to run the advertising UI")
+    subprocess.run(["node", "-e", r"""
+        const assert = require('node:assert/strict');
+        const vm = require('node:vm');
+        const pages = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+        for (const [mode, page] of Object.entries(pages)) {
+            const nodes = {};
+            const el = id => nodes[id] ??= {setAttribute() {}, addEventListener() {}};
+            el('heading').textContent = page.match(/<h1 id="heading">([^<]*)<\/h1>/)[1];
+            const document = {getElementById: el, addEventListener() {}};
+            vm.runInNewContext(page.split('<script>')[1].split('</script>')[0], {
+                document, window: {}, localStorage: {getItem: () => null},
+                crypto: require('node:crypto').webcrypto, clearTimeout
+            });
+            const first = mode === 'search' ? 'search' : 'rental';
+            for (const tab of [first, first === 'search' ? 'rental' : 'search', first]) {
+                el(tab).onclick();
+                assert.equal(el('heading').textContent, tab === 'search' ? 'Ищу квартиру' : 'Сдаю квартиру');
+                assert.equal(el('photo-row').hidden, tab === 'search');
+            }
+        }
+    """], input=json.dumps({k or "default": html(k) for k in ("rental", "search", None)}),
+        text=True, check=True)
