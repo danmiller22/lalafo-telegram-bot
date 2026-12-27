@@ -8,10 +8,13 @@ _HEADINGS = {"rental": "Сдаю квартиру", "search": "Ищу кварт
 
 
 def html(kind=None):
+    kind = kind if kind in _HEADINGS else "rental"
     return (_PAGE.replace("__SEARCH_PRICE__", str(WANTED_SEARCH_PRICE))
-            .replace("__MODE__", kind or "")
+            .replace("__MODE__", kind)
+            .replace("__SEARCH_PRESSED__", json.dumps(kind == "search"))
+            .replace("__RENTAL_PRESSED__", json.dumps(kind == "rental"))
             .replace("__HEADINGS__", json.dumps(_HEADINGS, ensure_ascii=False))
-            .replace("__HEADING__", _HEADINGS.get(kind, "Разместить объявление")))
+            .replace("__HEADING__", _HEADINGS[kind]))
 
 
 _PAGE = """<!doctype html>
@@ -47,8 +50,8 @@ a { color:#2455ce; }
 <main>
 <div class="brand">Rentify</div>
 <div class="tabs" role="group" aria-label="Тип объявления">
-<button type="button" id="search" aria-pressed="false">Ищу</button>
-<button type="button" id="rental" aria-pressed="true">Сдаю</button>
+<button type="button" id="search" aria-pressed="__SEARCH_PRESSED__">Ищу</button>
+<button type="button" id="rental" aria-pressed="__RENTAL_PRESSED__">Сдаю</button>
 </div>
 <h1 id="heading">__HEADING__</h1>
 <form id="form">

@@ -123,3 +123,13 @@ def test_ad_heading_follows_active_tab():
         }
     """], input=json.dumps({k or "default": html(k) for k in ("rental", "search", None)}),
         text=True, check=True)
+
+
+@pytest.mark.parametrize("mode", ["search", "rental", None])
+def test_ad_heading_and_selected_tab_before_javascript(mode):
+    from bs4 import BeautifulSoup
+    from app.advertising_ui import html
+
+    page = BeautifulSoup(html(mode), "html.parser")
+    assert page.h1.text == ("Ищу квартиру" if mode == "search" else "Сдаю квартиру")
+    assert [tab["id"] for tab in page.select('button[aria-pressed="true"]')] == [mode or "rental"]
