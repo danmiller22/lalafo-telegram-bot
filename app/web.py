@@ -28,7 +28,7 @@ from app.bot.main import BotRuntime, configure_bot_profile, create_runtime
 from app.availability import MAX_LISTING_AGE_DAYS
 from app.config import INVENTORY_SEARCH_URLS, get_settings
 from app.listing_policy import RENT_MAX_PRICE, TWO_ROOM_MAX_PRICE
-from app.inventory import ALLOWED_ROOMS, MAX_PUBLICATIONS_PER_DAY, PUBLICATION_SPACING_MINUTES, REPOST_AFTER_HOURS
+from app.inventory import ALLOWED_ROOMS, ROOM_TARGET_PERCENT, MAX_PUBLICATIONS_PER_DAY, PUBLICATION_SPACING_MINUTES, REPOST_AFTER_HOURS
 from app.lalafo.auto_reply import LalafoAutoResponder
 from app.lalafo.models import LalafoAd
 from app.payment_plans import SINGLE_PLAN, SINGLE_PRICE, LIFETIME_PLAN, LIFETIME_PRICE, MONTH_PLAN, OFFERED_CONTACT_PLANS, WEEK_PLAN, WEEKLY_PLAN, WEEK_PRICE, PERSONAL_PLAN, plan_price
@@ -1515,6 +1515,7 @@ async def health() -> JSONResponse:
             ),
             "lalafo_auto_reply": auto_reply,
             "publication_policy": {
+                "room_target_percent": ROOM_TARGET_PERCENT,
                 "daily_target": MAX_PUBLICATIONS_PER_DAY, "max_rent_price": TWO_ROOM_MAX_PRICE, "max_rent_by_rooms": {"studio": RENT_MAX_PRICE, "1": RENT_MAX_PRICE, "2": TWO_ROOM_MAX_PRICE}, "start": "05:00", "end": "02:00",
                 "timezone": "Asia/Bishkek", "spacing_minutes": PUBLICATION_SPACING_MINUTES, "central_batch_interval_hours": 2, "watermark_check": False,
                 "repeat_after_hours": REPOST_AFTER_HOURS, "allowed_sources": ["lalafo.kg", "t.me", "diesel.elcat.kg", "www.house.kg", "stroka.kg", "myhouse.kg"],

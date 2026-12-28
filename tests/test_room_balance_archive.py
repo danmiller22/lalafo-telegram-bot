@@ -91,15 +91,19 @@ async def test_unavailable_one_room_is_skipped_without_reactivation(repositories
     detail.assert_not_awaited()
 
 
-def test_room_mix_prefers_one_bedrooms_but_keeps_other_types():
+@pytest.mark.parametrize("size, expected", [
+    (20, {"1": 9, "2": 9, "studio": 2}),
+    (65, {"1": 29, "2": 29, "studio": 7}),
+])
+def test_room_mix_targets_45_45_10(size, expected):
     from app.inventory import _pick_for_window
     from tests.test_inventory import _apartments
-    pool = _apartments(36, central=True, start_id=980000)
+    pool = _apartments(99, central=True, start_id=980000)
     for i, apartment in enumerate(pool):
         apartment.rooms = ("1", "studio", "2")[i % 3]
-        apartment.price = 25000  # Mix breaks ties only after location and value.
-    selected = _pick_for_window(pool, 20, {}, {}, {}, central=True, seller_remaining={"owner":36, "_ordinary":36})
-    assert Counter(item.rooms for item in selected) == {"1":10, "studio":5, "2":5}
+        apartment.price = 25000 if apartment.rooms == "1" else 40000
+    selected = _pick_for_window(pool, size, {}, {}, {}, central=True, seller_remaining={"owner":99, "_ordinary":99})
+    assert Counter(item.rooms for item in selected) == expected
 
 @pytest.mark.asyncio
 async def test_stock_loading_prioritizes_one_room_when_all_types_available(repositories, monkeypatch):
@@ -111,3 +115,18 @@ async def test_stock_loading_prioritizes_one_room_when_all_types_available(repos
     async with sessions() as session:
         rows = await _balanced_stock(session, select(Apartment).order_by(Apartment.id))
     assert Counter(row.rooms for row in rows) == {"1": 4, "studio": 2, "2": 2}
+
+
+def test_partial_refill_counts_earlier_slots_and_fills_missing_studios():
+    from tests.test_inventory import _apartments
+    pool = _apartments(30, central=True, start_id=981000)
+    for i, ad in enumerate(pool):
+        ad.rooms = ("1", "2")[i % 2]
+    prior = {"1": 9, "2": 6, "studio": 2}
+    plan = plan_period(pool, period_start=publication_day_start(datetime.now(timezone.utc)),
+                       prior_room_counts=prior, target_count_override=3)
+    assert [row.apartment.rooms for row in plan] == ["2"] * 3
+    assert prior == {"1": 9, "2": 6, "studio": 2}
+    plan = plan_period(pool, period_start=publication_day_start(datetime.now(timezone.utc)),
+                       target_count_override=20)
+    assert Counter(row.apartment.rooms for row in plan) == {"1": 10, "2": 10}

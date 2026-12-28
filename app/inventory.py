@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import math
@@ -34,9 +35,13 @@ ALLOWED_ROOMS = frozenset(PUBLIC_ROOMS)
 CENTRAL_DAILY_SHARE = 0.8
 
 
-def _room_mix_score(room: str | None, counts: dict[str, int]) -> tuple[int, int]:
-    """Aim for twice as many one-room flats as either other room type."""
-    return (counts.get(room, 0) * (1 if room == "1" else 2), 0 if room == "1" else 1)
+ROOM_TARGET_PERCENT = {"1": 45, "2": 45, "studio": 10}
+
+
+def _room_mix_score(room: str, counts: dict[str, int]) -> float:
+    """Weighted round robin: pick the earliest midpoint of the next share."""
+    return (counts.get(room, 0) + 0.5) / ROOM_TARGET_PERCENT[room]
+
 
 REALTOR_STOCK_RESERVE_SHARE = 0.0
 MIN_PUBLICATIONS_PER_DAY = 60
@@ -278,16 +283,14 @@ def _pick_for_window(
             break
         def selection_key(item: Apartment) -> tuple[object, ...]:
             base = _candidate_key(item, central=central)
-            room_rank = {"1": 0, "studio": 1, "2": 2}.get(item.rooms, 2)
             district = normalized_district(item.district) or "unknown"
             bucket = price_bucket(item.price)
             return (
                 getattr(item, "publication_status", "discovered") == "published",
+                _seller_type(item) == "realtor",
+                _room_mix_score(item.rooms, room_counts),
                 district_counts.get(district, 0) // 2,
                 central_location_rank(item.district),
-                _seller_type(item) == "realtor",
-                _seller_type(item) == "realtor" and item.rooms != "1",
-                *_room_mix_score(item.rooms, room_counts),
                 value_rank(item.price, item.rooms, item.district, medians or {}),
                 rental_value_band(item.price, item.rooms, getattr(item, "source_description", None)),
                 item.price,
@@ -298,7 +301,6 @@ def _pick_for_window(
                 item.price > 35_000,
                 price_counts.get(bucket, 0),
                 room_counts.get(item.rooms, 0),
-                room_rank,
                 *base,
             )
 
@@ -327,6 +329,7 @@ def plan_period(
     target_count_override: int | None = None,
     central_target_override: int | None = None,
     repeat_apartment_ids: set[int] | None = None,
+    prior_room_counts: dict[str, int] | None = None,
     prior_total: int = 0,
     prior_non_owners: int = 0,
     rng: random.Random | None = None,
@@ -400,7 +403,7 @@ def plan_period(
                         "realtor": agents, "_ordinary": ordinary_budget}
     target_count = ordinary_budget + agents
     central_target = min(central_target, round(target_count * CENTRAL_DAILY_SHARE))
-    room_counts: dict[str, int] = {}
+    room_counts = dict(prior_room_counts or {})
     district_counts: dict[str, int] = {}
     price_counts: dict[int, int] = {}
     selected = _pick_for_window(
@@ -931,6 +934,22 @@ class InventoryRepository:
             realtor_goal = (period_target + int(period.hour == 5)) // 2
             from app.rental_market import daily_medians
             medians = await daily_medians(session, now=now)
+            # Carry the mix across partial refills, counting only ordinary slots.
+            published_rooms = dict((await session.execute(
+                select(Apartment.id, Apartment.rooms).where(
+                    Apartment.id.in_([event.apartment_id for event in day_events]))
+            )).all())
+            prior_rooms = Counter(published_rooms[event.apartment_id] for event in day_events
+                                  if event.apartment_id in published_rooms)
+            prior_rooms.update((await session.scalars(
+                select(Apartment.rooms).join(ApartmentInventoryQueue).where(
+                    ApartmentInventoryQueue.status.in_(("queued", "publishing")),
+                    ApartmentInventoryQueue.scheduled_at >= day_start,
+                    ApartmentInventoryQueue.scheduled_at < day_end,
+                    ~ApartmentInventoryQueue.window_key.startswith(REQUESTED_WINDOW_PREFIX),
+                    ~ApartmentInventoryQueue.window_key.startswith("profile-original:"),
+                )
+            )).all())
             planned = plan_period(
                 unique_stock,
                 medians=medians,
@@ -938,6 +957,7 @@ class InventoryRepository:
                 non_owner_limit=remaining_non_owners,
                 non_owner_target=max(0, realtor_goal - period_realtors),
                 owner_limit=target_override,
+                prior_room_counts=prior_rooms,
                 target_count_override=target_override,
                 central_target_override=central_override,
                 repeat_apartment_ids=set(),
@@ -1281,8 +1301,6 @@ class InventoryRepository:
             if not requested_rows:
                 fresh = [row for row in due_rows if row[11] is None]
                 due_rows = fresh or due_rows
-            best_location = min(central_location_rank(row[1]) for row in due_rows)
-            due_rows = [row for row in due_rows if central_location_rank(row[1]) == best_location]
             recent_prices = [row.price for row in day_publications if as_utc(row.published_at) <= now][:6]
             recent_buckets = [price_bucket(price) for price in recent_prices]
             day_price_counts = {}
@@ -1300,10 +1318,12 @@ class InventoryRepository:
                 day_room_counts[room] = day_room_counts.get(room, 0) + 1
             from app.rental_market import daily_medians, value_rank
             medians = await daily_medians(session, now=now)
+            needs_center = published_central < round((published_today + 1) * CENTRAL_DAILY_SHARE)
             selected_id = min(due_rows, key=lambda row: (
                 not row[4].startswith(REQUESTED_WINDOW_PREFIX),
-                row[2] == "realtor" and row[5] != "1",
-                *_room_mix_score(row[5], day_room_counts),
+                needs_center and not is_central(row[1]),
+                0 if requested_rows else _room_mix_score(row[5], day_room_counts),
+                central_location_rank(row[1]),
                 value_rank(row[3], row[5], row[1], medians),
                 rental_value_band(row[3], row[5], row[6]),
                 row[3],
