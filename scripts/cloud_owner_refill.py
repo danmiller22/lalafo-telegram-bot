@@ -7,8 +7,11 @@ import secrets
 import subprocess
 import httpx
 
+from app.config import (
+    EXTRA_ROOM_ROUTES as MIXED_ROUTES, OWNER_ROOM_ROUTES,
+    OWNER_DISTRICT_ROUTES, TWO_ROOM_DISTRICTS, get_settings,
+)
 from app.listing_policy import TWO_ROOM_MAX_PRICE
-from app.config import TWO_ROOM_DISTRICTS, get_settings, OWNER_ROOM_ROUTES, EXTRA_ROOM_ROUTES as MIXED_ROUTES, ADDITIONAL_SEARCH_URLS
 from app.lalafo.public_feed import PublicFeed, parsed_public_ad
 from app.state import ListingIndex
 from scripts.publish_inventory import _valid
@@ -22,7 +25,7 @@ REPO = "danmiller22/lalafo-telegram-bot"
 EXTRA_ROOM_ROUTES = (
     *(url.replace("/owner?", "?") for url in OWNER_ROOM_ROUTES[:2]),
     *MIXED_ROUTES,
-    *ADDITIONAL_SEARCH_URLS,
+    *OWNER_DISTRICT_ROUTES,
     *TWO_ROOM_DISTRICTS,
 )
 

@@ -113,3 +113,62 @@ def test_cloud_sweep_includes_low_budget_and_distinct_owner_districts():
             and "parameters[2149][0]" not in p} == {"15496", "2773", "2774"}
     districts = {p["parameters[357][0]"] for p in routes if p.get("parameters[2149][0]") == "19057"}
     assert len(districts) >= 14
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("age, reason, changed, expected", [
+    (8, "listing_age_limit", False, 1),
+    (6, "listing_age_limit", False, 0),
+    (8, "source_removed", False, 0),
+    (8, "marked_unavailable", False, 0),
+    (8, "listing_age_limit", True, 0),
+])
+async def test_cloud_revalidation_respects_history_and_contact(repositories, age, reason, changed, expected):
+    import json
+    from datetime import datetime, timezone, timedelta
+    from app.owner_batch import store
+    from app.inventory import as_utc
+    apartments, _, _ = repositories
+    ad = make_ad(rooms="2", price=49000)
+    row = await apartments.upsert_discovered(ad)
+    sent = datetime.now(timezone.utc) - timedelta(days=age)
+    await apartments.mark_published(row.id, chat_id=-100, message_id=8, acknowledged_at=sent)
+    await apartments.set_availability(row.id, status="unavailable", checked_at=sent, reason=reason)
+    incoming = ad.model_copy(update={"phone": ad.phone[:-1]+"7"}) if changed else ad
+    body = json.dumps({"source_ids": 1, "pages": 1, "ads": [incoming.model_dump(mode="json")]}).encode()
+    result = await store(apartments, body)
+    assert result["new_owner_listings"] == result["new_queued"] == 0
+    assert result["known_revalidated"] == result["known_queued"] == expected
+    saved = await apartments.get(row.id)
+    assert saved.phone == ad.phone and as_utc(saved.published_at) == sent
+    assert saved.active == bool(expected)
+    assert (await store(apartments, body))["known_queued"] == 0
+
+
+def test_owner_sweep_uses_all_districts_and_central_feed_covers_two_rooms():
+    from app.config import OWNER_DISTRICT_ROUTES, TWO_ROOM_DISTRICTS
+    from app.rental_feed import CENTRAL_FRESH_ROUTES
+    from scripts.cloud_owner_refill import EXTRA_ROOM_ROUTES
+    assert set(OWNER_DISTRICT_ROUTES + TWO_ROOM_DISTRICTS) <= set(EXTRA_ROOM_ROUTES)
+    assert len(OWNER_DISTRICT_ROUTES) == len(TWO_ROOM_DISTRICTS)
+    for route in CENTRAL_FRESH_ROUTES:
+        if "/studio/1-bedroom/" in route:
+            assert route.replace("/studio/1-bedroom/", "/2-bedrooms/").replace("45000", "50000") in CENTRAL_FRESH_ROUTES
+
+
+@pytest.mark.asyncio
+async def test_owner_reserve_excludes_agent_slots_and_inactive_rows(repositories):
+    from datetime import datetime, timezone
+    from app.models import ApartmentInventoryQueue, Apartment
+    from app.rental_feed import queued_owner_count, owner_supply_snapshot
+    apartments, _, sessions = repositories
+    for i, owner in enumerate((True, False, True)):
+        row = await apartments.upsert_discovered(make_ad(lalafo_id=2001+i, owner_listing=owner))
+        async with sessions.begin() as session:
+            if i == 2:
+                (await session.get(Apartment, row.id)).active = False
+            session.add(ApartmentInventoryQueue(apartment_id=row.id, scheduled_at=datetime.now(timezone.utc),
+                                                window_key="test", sequence=i))
+    async with sessions() as session:
+        assert await queued_owner_count(session) == 1
+    assert (await owner_supply_snapshot(sessions))["owners_queued"] == 1

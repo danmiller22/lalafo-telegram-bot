@@ -9,7 +9,8 @@ from sqlalchemy import select,text,func
 from app.config import EXTRA_ROOM_ROUTES, INVENTORY_SEARCH_URLS, INVENTORY_OWNER_DISTRICTS, OWNER_ROOM_ROUTES, OWNER_AREA_ROUTES
 from app.listing_policy import TWO_ROOM_MAX_PRICE, RENT_MAX_PRICE, matches_owner_route
 from app.models import Apartment,ApartmentInventoryQueue,RentalFeedState
-from app.inventory import InventoryRepository,as_utc,discovery_period_start,publication_window_open
+from app.inventory import (InventoryRepository, MIN_HEALTHY_PERIOD_QUEUE, as_utc,
+                           discovery_period_start, publication_window_open)
 from app.lalafo.public_feed import PublicFeed,parsed_public_ad
 from app.payments.repository import ApartmentRepository
 from app.rental_market import daily_medians
@@ -23,7 +24,7 @@ logger=logging.getLogger(__name__)
 # Mixed routes allow realtor backfill under the scheduler's existing ranking.
 CENTRAL_FRESH_ROUTES = tuple(
     f"https://lalafo.kg/bishkek/kvartiry/arenda-kvartir/dolgosrochnaya-arenda-kvartir/"
-    f"studio/1-bedroom/{district}?price[from]=25000&price[to]={RENT_MAX_PRICE}"
+    f"{room}/{district}?price[from]=25000&price[to]={ceiling}"
     for district in (
         'filarmoniya', 'bishkek-park-trc', 'mossovet', 'tsum',
         'dordoi-plaza-shopping-center', 'zolotoj-kvadrat', 'manasabokonbaeva',
@@ -31,6 +32,7 @@ CENTRAL_FRESH_ROUTES = tuple(
         'goin', 'victory-square', 'panfilov-park-spartak-stadium',
         '1000-melochey', 'bokonbaevaumetalieva',
     )
+    for room, ceiling in (("studio/1-bedroom", RENT_MAX_PRICE), ("2-bedrooms", TWO_ROOM_MAX_PRICE))
 )
 
 
@@ -142,8 +144,10 @@ async def refill(runtime, *, central_only=False):
     sessions=apartments.sessions
     async with sessions() as session:
         before=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
+        owners_before = await queued_owner_count(session)
     key = "central_feed" if central_only else "primary_feed"
-    interval = timedelta(hours=2) if central_only else timedelta(minutes=2 if before < 20 else 10)
+    interval = timedelta(hours=2) if central_only else timedelta(
+        minutes=2 if owners_before < MIN_HEALTHY_PERIOD_QUEUE else 10)
     lease = timedelta(minutes=45) if central_only else timedelta(minutes=8)
     if not await claim_cycle(sessions, key, interval=interval, lease=lease, version=5 if central_only else 11):
         return
@@ -171,8 +175,8 @@ async def refill(runtime, *, central_only=False):
             queued=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=='queued')) or 0)
             known=set((await session.scalars(select(Apartment.lalafo_id).where(Apartment.last_seen_at>=datetime.now(timezone.utc)-timedelta(hours=2)))).all())
         if central_only:
-            start_depth = 3 + ((page_start - 1) % 4) * 4
-            depths = (1, 2, *range(start_depth, start_depth + 4))
+            # Keep the 90-page budget and check every front page each cycle.
+            depths = (1, 2, 3 + source_cycle % 16)
             owner_routes = tuple(route.replace("?", "/owner?") for route in CENTRAL_FRESH_ROUTES)
             search_plan = tuple((route, 1) for route in rotating_slice(owner_routes, source_cycle, 5))
             search_plan += tuple((route, depth) for depth in depths for route in CENTRAL_FRESH_ROUTES)
@@ -294,8 +298,9 @@ async def refill(runtime, *, central_only=False):
         boundary=as_utc(discovery_period_start(now))+timedelta(minutes=630)
         if not publication_window_open(boundary):boundary+=timedelta(hours=3)
         async with sessions() as session:
-            reserve=int(await session.scalar(select(func.count()).select_from(ApartmentInventoryQueue).where(ApartmentInventoryQueue.status=="queued")) or 0)
-        if boundary<=now+timedelta(hours=6) or reserve<20:await inventory.schedule_period(now=boundary)
+            reserve = await queued_owner_count(session)
+        if boundary <= now + timedelta(hours=6) or reserve < MIN_HEALTHY_PERIOD_QUEUE:
+            await inventory.schedule_period(now=boundary)
         dispatch_result = None
         dispatch_stats = {"published": 0} if central_only else {}
         if central_only:
@@ -337,18 +342,27 @@ async def run_central_feed(runtime):
         await asyncio.sleep(60)
 
 
+def queued_owners():
+    return (select(Apartment.id, Apartment.phone).join(ApartmentInventoryQueue)
+            .where(ApartmentInventoryQueue.status == "queued",
+                   Apartment.seller_type == "owner", Apartment.owner_listing.is_(True),
+                   Apartment.active.is_(True), Apartment.phone != ""))
+
+
+async def queued_owner_count(session):
+    """Realtor fallback must not hide a low owner reserve."""
+    return int(await session.scalar(select(func.count()).select_from(queued_owners().subquery())) or 0)
+
+
 async def owner_supply_snapshot(sessions):
     """Count contact-backed reservations and recorded sends, not scraped hits."""
     from app.promotions import publication_window
     now = datetime.now(timezone.utc)
     events = publication_window(now - timedelta(hours=24), now)
     async with sessions() as session:
+        owners = queued_owners().subquery()
         queued, contacts = (await session.execute(
-            select(func.count(), func.count(func.distinct(Apartment.phone)))
-            .select_from(ApartmentInventoryQueue).join(Apartment)
-            .where(ApartmentInventoryQueue.status == "queued",
-                   Apartment.seller_type == "owner", Apartment.owner_listing.is_(True),
-                   Apartment.active.is_(True), Apartment.phone != "")
+            select(func.count(), func.count(func.distinct(owners.c.phone))).select_from(owners)
         )).one()
         sent = dict((await session.execute(
             select(events.c.seller_type, func.count()).group_by(events.c.seller_type)

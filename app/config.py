@@ -148,6 +148,10 @@ INVENTORY_OWNER_DISTRICTS = (
         if slug not in INVENTORY_PRIORITY_DISTRICTS
     ),
 )
+OWNER_DISTRICT_ROUTES = tuple(
+    f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
+    for district in INVENTORY_OWNER_DISTRICTS
+)
 INVENTORY_MIXED_DISTRICTS = (
     "tunguch", "alamedin-rynok", "oshskij-rynok",
     "molodaya-gvardiya", "7-mkr", "alamedin-1", "yug-2",
@@ -195,8 +199,7 @@ INVENTORY_SEARCH_URLS: tuple[str, ...] = (
       f"dolgosrochnaya-arenda-kvartir/{room}?price[from]={low}&price[to]={high}"
       for room in ("studio", "1-bedroom")
       for low, high in ((25000, 29999), (30000, RENT_MAX_PRICE))),
-    *(f"{_INVENTORY_BASE}{district}/owner?price[from]=25000&price[to]={RENT_MAX_PRICE}"
-      for district in INVENTORY_OWNER_DISTRICTS),
+    *OWNER_DISTRICT_ROUTES,
     # Mixed district routes expose ordinary landlords and realtor fallback
     # hidden behind the owner-only search, while detail policy keeps the same
     # rent, room, phone, lodging, and exclusion checks.
