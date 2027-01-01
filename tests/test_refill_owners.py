@@ -65,8 +65,15 @@ async def test_cloud_pass_can_cover_unavailable_hosted_lalafo_but_not_telegram(r
         assert not await owner_sources_ready(session, now + timedelta(hours=6))
 
 
+@pytest.fixture
+def fast_cloud(monkeypatch):
+    from scripts import cloud_owner_refill as cloud
+    monkeypatch.setattr(cloud, "READ_INTERVAL", 0)
+    return cloud
+
+
 @pytest.mark.asyncio
-async def test_cloud_extra_search_checks_details_and_excludes_realtors(monkeypatch):
+async def test_cloud_extra_search_checks_details_and_excludes_realtors(monkeypatch, fast_cloud):
     import json
     from scripts import cloud_owner_refill as cloud
     calls = []
@@ -90,18 +97,22 @@ async def test_cloud_extra_search_checks_details_and_excludes_realtors(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_extra_search_timeout_preserves_full_owner_pass():
+async def test_extra_search_timeout_preserves_full_owner_pass(fast_cloud):
     import httpx
     import json
     from scripts import cloud_owner_refill as cloud
 
+    failed_routes = []
+
     class Source:
         async def search(self, route, page):
             if route in cloud.EXTRA_ROOM_ROUTES:
+                failed_routes.append(route)
                 raise httpx.ReadTimeout("test")
             return {"items": [], "_meta": {"currentPage": page, "pageCount": 1}}
 
     assert json.loads(await cloud.gather(Source()))["pages"] == len(OWNER_ROOM_ROUTES)
+    assert failed_routes == list(cloud.EXTRA_ROOM_ROUTES[:3])
 
 
 def test_cloud_sweep_includes_low_budget_and_distinct_owner_districts():
@@ -172,3 +183,67 @@ async def test_owner_reserve_excludes_agent_slots_and_inactive_rows(repositories
     async with sessions() as session:
         assert await queued_owner_count(session) == 1
     assert (await owner_supply_snapshot(sessions))["owners_queued"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,continued", [(404, True), (503, True), (403, False), (429, False), (491, False)])
+@pytest.mark.parametrize("stage", ["search", "detail"])
+async def test_cloud_failure_scope(fast_cloud, monkeypatch, capsys, status, continued, stage):
+    import httpx
+    import json
+    cloud = fast_cloud
+    monkeypatch.setattr(cloud, "OWNER_ROOM_ROUTES", ("main",))
+    monkeypatch.setattr(cloud, "EXTRA_ROOM_ROUTES", ("bad", "next"))
+    monkeypatch.setattr(cloud, "parsed_public_ad", lambda ad: ad)
+    calls = []
+
+    def fail():
+        request = httpx.Request("GET", "https://example.com/private")
+        raise httpx.HTTPStatusError("private", request=request, response=httpx.Response(status))
+
+    class Source:
+        async def search(self, route, page):
+            calls.append(route)
+            if route == "bad" and stage == "search":
+                fail()
+            ids = {"main": [], "bad": [171, 172, 173, 174], "next": [175]}[route]
+            return {"_meta": {"currentPage": page, "pageCount": 1},
+                    "items": [{"id": i, "status_id": 2, "price": 32000} for i in ids]}
+
+        async def detail(self, i):
+            calls.append(i)
+            if i == 171:
+                fail()
+            return make_ad(lalafo_id=i, seller_type="owner", owner_listing=True, price=32000)
+
+    result = json.loads(await cloud.gather(Source()))
+    assert ("next" in calls) == continued
+    assert bool(result["ads"]) == continued
+    assert calls.count("bad") == 1
+    if not continued:
+        assert 174 not in calls
+    output = capsys.readouterr().out
+    assert "private" not in output
+    if stage != "detail" or status != 404:
+        assert f"{stage} HTTP_{status}" in output
+
+
+@pytest.mark.asyncio
+async def test_cloud_main_denial_never_submits(fast_cloud, monkeypatch):
+    import httpx
+    class Source:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def search(self, route, page):
+            request = httpx.Request("GET", "https://example.com/")
+            raise httpx.HTTPStatusError("denied", request=request, response=httpx.Response(491))
+
+    monkeypatch.setattr(fast_cloud, "PublicFeed", Source)
+    monkeypatch.setattr(fast_cloud, "submit", lambda body: pytest.fail("unexpected submission"))
+    monkeypatch.setattr(fast_cloud.logging, "disable", lambda level: None)
+    with pytest.raises(httpx.HTTPStatusError):
+        await fast_cloud.main()
